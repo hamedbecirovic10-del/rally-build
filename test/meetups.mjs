@@ -161,24 +161,24 @@ try {
     return { client, post: (path, body) => call(path, { actor, ...body }) }
   }
   const ana = await account('Ana')
-  const ben = await account('Pat', 'pat_runner')
+  const runner = await account('Pat', 'pat_runner')
   const { room } = await ana.post('create', { name: 'Runners' })
   const { code } = await ana.post('invite', { room })
   page = ana.client
   await page.goto(url + '/?meetups=1')
   await check('1 member')
   assert.ok(await button(/Quiet Invites/).isDisabled())
-  await ben.post('join', { code })
+  await runner.post('join', { code })
   await check('2 members')
   assert.ok(await button(/Quiet Invites/).isEnabled())
-  await ben.client.goto(url + '/?meetups=1')
+  await runner.client.goto(url + '/?meetups=1')
   await tap(/Minimum Turnout/)
   await page.getByLabel('Meetup name').fill('Evening run')
   await page.getByLabel('Meeting spot').fill('North gate')
   await tap('Create meetup')
   await tap(/Count me in/)
   await check('1 of 2 needed')
-  page = ben.client
+  page = runner.client
   await tap(/Evening run/)
   await tap(/Count me in/)
   await check(/Confirmed · 2 going/)
@@ -189,7 +189,8 @@ try {
   await secondPat.post('join', await ana.post('invite', { room }))
   await check('3 members')
   await tap(/Quiet Invites/)
-  const friend = page.getByLabel('Friend', { exact: true })
+  const friend = page.getByRole('combobox', { name: 'Friend', exact: true })
+  await friend.waitFor()
   assert.deepEqual(await friend.locator('option').allTextContents(), [
     '@pat_runner · Pat',
     '@pat_walker · Pat',
@@ -199,7 +200,7 @@ try {
   await check('Only you can see this')
   await check('Coffee with @pat_runner · Pat')
   await snap('same-name')
-  page = ben.client
+  page = runner.client
   await back()
   await tap(/Quiet Invites/)
   assert.equal(await page.locator('.mt-match').count(), 0)
@@ -209,7 +210,7 @@ try {
   await tap('Accept this time')
   await check('Confirmed for two')
   await check('Coffee with @pat_runner · Pat')
-  page = ben.client
+  page = runner.client
   await check('Confirmed for two')
   await tap('Withdraw invite')
   page = ana.client
