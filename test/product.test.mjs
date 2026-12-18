@@ -257,3 +257,28 @@ test('a rehearsal can be agreed, updated and re-approved without sending invites
   assert.match(after.messages.at(-1).text, /No invite sent/)
   assert.doesNotMatch(JSON.stringify(after), /11:10|12:20|€15|appointment/)
 })
+
+test('quoted replies resolve only public originals in the same room and never replay a mention', async (t) => {
+  const { h, m, other } = await harness(t)
+  await h.write('@Rally remember Ship on Friday')
+  const original = (await h.read()).messages[0]
+  await m.request('send', {
+    text: 'Sounds good',
+    private: false,
+    nonce: randomUUID(),
+    replyTo: original.id,
+    quote: { text: 'Forged' },
+  })
+  const reply = (await h.read()).messages.at(-1)
+  assert.equal(reply.bot, false)
+  assert.deepEqual(reply.quote, { id: original.id, author: 'Hamed', text: original.text })
+  await h.write('This is private', true)
+  const priv = (await h.read()).private[0]
+  await m.request('send', { text: 'Leak', private: false, nonce: randomUUID(), replyTo: priv.id }, 404)
+  await h.request(
+    'send',
+    { room: other, text: 'Cross room', private: false, nonce: randomUUID(), replyTo: original.id },
+    404,
+  )
+  assert.doesNotMatch(JSON.stringify(await m.read()), /This is private|Forged|Leak/)
+})

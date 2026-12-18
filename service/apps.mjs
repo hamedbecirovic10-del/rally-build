@@ -10,7 +10,7 @@ const LABELS = new Map([
   ['slack', 'Slack'],
 ])
 const id = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
-const slug = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,99}$/.test(value)
+const slug = (value) => typeof value === 'string' && /^[a-z0-9_][a-z0-9_-]{0,99}$/.test(value)
 
 function owner(user) {
   if (typeof user !== 'string' || !user.trim()) throw new Error('Sign in to manage apps.')
@@ -188,7 +188,11 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
       if (!target) unavailable()
       revoked.add(target.id)
       await api('/connected_accounts/' + target.id, undefined, 'DELETE')
-      return { configured: true, accounts: owned.filter((item) => item.id !== target.id) }
+      return {
+        configured: true,
+        disconnected: target.slug,
+        accounts: owned.filter((item) => item.id !== target.id),
+      }
     }
     throw new Error('Invalid app request.')
   }

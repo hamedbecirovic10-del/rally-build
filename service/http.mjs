@@ -38,9 +38,9 @@ async function jsonInput(req, limit = 40000) {
   check(input && typeof input === 'object' && !Array.isArray(input), 'Invalid input.', 400)
   return input
 }
-export function application({ directory, env = process.env, transport, provider }) {
+export function application({ directory, env = process.env, transport, provider, appTransport }) {
   const db = new Ledger(directory)
-  const rooms = workspace(db, env, provider)
+  const rooms = workspace(db, env, provider, appTransport)
   const feeds = createChannels(rooms.bridge, env, transport)
   const external = env.RALLY_PUBLIC_ORIGIN
   if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
@@ -55,7 +55,10 @@ export function application({ directory, env = process.env, transport, provider 
     if (action === 'apps') {
       try {
         const result = await rooms.apps.manage(id, body)
-        if (body.action === 'disconnect' || (body.action === 'connect' && body.slug === 'googlecalendar')) {
+        if (
+          result.disconnected === 'googlecalendar' ||
+          (body.action === 'connect' && body.slug === 'googlecalendar')
+        ) {
           for (const g of db.groups(id)) db.consent(id, g.id, false)
         }
         return result

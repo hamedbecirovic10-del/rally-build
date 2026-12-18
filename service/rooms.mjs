@@ -24,12 +24,12 @@ const summarize = (m) => ({
 })
 const toRef = (...args) => hash(JSON.stringify(args))
 
-export function workspace(db, env = process.env, provider = fetch) {
+export function workspace(db, env = process.env, provider = fetch, appTransport = fetch) {
   const guard = (person, room) => db.require(person, room)
   const ai = brain(env, provider)
   const demo = env.RALLY_DEMO !== '0'
   const browser = createBrowser({ guard, env, activity: (room, event) => db.activity(room, event) })
-  const apps = createApps({ guard, env, consent: (p, r) => !!guard(p, r).calendar })
+  const apps = createApps({ guard, env, transport: appTransport, consent: (p, r) => !!guard(p, r).calendar })
 
   function state(me, selected) {
     const groups = me ? db.groups(me.id) : []
@@ -336,12 +336,30 @@ export function workspace(db, env = process.env, provider = fetch) {
     }
   }
 
-  async function send(me, room, { text, private: priv, nonce }) {
+  async function send(me, room, { text, private: priv, nonce, replyTo }) {
     guard(me.id, room)
     text = line(text, 8000)
     check(typeof priv === 'boolean', 'Choose a conversation.', 400)
     const key = toRef('app', room, me.id, priv, line(nonce, 100))
     const fields = { text, author: me.name, actor: me.id }
+    if (replyTo !== undefined) {
+      check(!priv, 'Replies are available in group chat.', 400)
+      const source = db.one(
+        "SELECT body FROM posts WHERE room=? AND recipient='' AND id=?",
+        room,
+        line(replyTo, 60),
+      )
+      check(source, 'Original message unavailable.', 404)
+      // Only a reference arrives from the client. Never trust a supplied quote or sender.
+      const original = JSON.parse(source.body)
+      fields.quote = {
+        id: original.id,
+        author: original.author,
+        text: Array.from(original.text || 'Attachment')
+          .slice(0, 200)
+          .join(''),
+      }
+    }
     if (priv) {
       const control = localOnly(text)
       const post = db.write(room, me.id, { ...fields, control }, key)
