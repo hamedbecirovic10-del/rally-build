@@ -61,18 +61,12 @@ export function application({
     const { id } = person
     if (action === 'create') return { room: db.create(id, body.name) }
     if (action === 'join') return { room: db.join(id, body.code) }
-    if (action === 'apps') {
-      try {
-        const result = await rooms.apps.manage(id, body)
-        if (result.configured && result.accounts) db.syncCalendar(id, result.accounts)
-        return result
-      } catch {
-        check(false, 'Unable to verify this app. Check your connection.', 502)
-      }
-    }
+    if (action === 'apps') return rooms.book.manage(id, body)
     const room = line(body.room, 60)
     db.require(id, room)
     switch (action) {
+      case 'action':
+        return rooms.actions.handle(id, room, body)
       case 'invite':
         return { code: db.code(id, room, 'member') }
       case 'pair':
@@ -197,7 +191,7 @@ export function application({
           photoJobs--
         }
       }
-      const body = await jsonInput(req)
+      const body = await jsonInput(req, action === 'action' ? 100000 : 40000)
       if (['signup', 'login', 'pair', 'invite', 'join'].includes(action)) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)

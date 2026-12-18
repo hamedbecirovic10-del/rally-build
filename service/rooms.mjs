@@ -2,6 +2,8 @@ import { check, line, hash, uid } from './ledger.mjs'
 import { personal, shared, explicit, choose, clock, proposal } from './choices.mjs'
 import { brain } from './reasoning.mjs'
 import { createBrowser, MENU_URL } from './browser.mjs'
+import { accountBook } from './accounts.mjs'
+import { actionDesk, actionIntent } from './actions.mjs'
 import { createApps } from './apps.mjs'
 import { whatsappStatus, linqStatus } from './channels.mjs'
 
@@ -13,7 +15,8 @@ const examples = {
 }
 const messageLink = (text) => text.match(/https:\/\/[^\s<>"\]]+/i)?.[0].replace(/[,.!)]+$/, '')
 const tag = /(?:^|\s)@rally(?=[\s,.!?:]|$)/i
-const privateCount = /unread (?:gmail|email)|github issues|issues i (?:opened|created)/i
+const privateCount =
+  /unread (?:gmail|e-?mail|inbox)|unread messages?.*gmail|gmail.*unread|github issues|issues i (?:opened|created)/i
 const summarize = (m) => ({
   by: m.author,
   body: m.text.slice(0, 1000),
@@ -29,9 +32,14 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
   const demo = env.RALLY_DEMO !== '0'
   const browser = createBrowser({ guard, env, activity: (room, event) => db.activity(room, event) })
   const apps = createApps({ guard, env, transport: appTransport })
+  const book = accountBook(db, apps)
+  const actions = actionDesk(db, apps, book, demo)
   const working = new Map()
   const localOnly = (text) =>
-    privateCount.test(text) || !!apps.intent(text) || Object.keys(personal(text)).length > 0
+    !!actionIntent(text) ||
+    privateCount.test(text) ||
+    !!apps.intent(text) ||
+    Object.keys(personal(text)).length > 0
 
   function state(me, selected) {
     const groups = me ? db.groups(me.id) : []
@@ -50,6 +58,7 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
         share: db.prefs(me.id, id, 'share'),
         messages: db.stream(me.id, id),
         private: db.stream(me.id, id, true),
+        actions: actions.history(me.id, id),
         plan: db.proposal(me.id, id),
         tasks: db.collection(me.id, id, 'task'),
         decisions: db.collection(me.id, id, 'decision'),
@@ -228,13 +237,53 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       .join('\n')
   }
 
-  async function respond(person, room, post, priv = false, external = false) {
+  async function respond(person, room, post, priv = false, external = false, accountId) {
     guard(person, room)
     const reply = (text, extra) => answer(person, room, priv, text, extra)
-    const request = post.text
-      .replace(tag, ' ')
+    const request = (priv ? post.text.replace(/^@rally\b/i, '') : post.text.replace(tag, ' '))
       .replace(/^[\s,:]+/, '')
       .trim()
+    const intent = actionIntent(request)
+    if (intent) {
+      if (external) return reply('Open your private Rally chat to prepare a connected app action.')
+      try {
+        if (
+          intent.brief &&
+          !Object.keys(personal(intent.brief)).length &&
+          !/[@\p{Sc}]|https?:|password|token|key\b|confidential|\bsecret\b|\d{7}/iu.test(intent.brief)
+        ) {
+          const draft = await ai.draftMail(intent.brief)
+          if (draft) {
+            intent.fields.body = draft.body
+            if (!/\bsubject\b/i.test(request)) intent.fields.subject = draft.subject
+          } else if (/^about /i.test(intent.brief))
+            intent.fields.body =
+              'Hi,\n\nCould we check in about ' +
+              intent.brief.slice(6).replace(/[.?!]+$/, '') +
+              '?\n\nThanks!'
+        }
+        await actions.prepare(
+          person,
+          room,
+          { kind: intent.kind, fields: intent.fields, nonce: post.id, accountId },
+          { partial: true, alias: intent.alias },
+        )
+        return priv
+          ? 'Prepared privately.'
+          : reply('A draft is ready in your private agent chat. Nothing has been sent.')
+      } catch (error) {
+        answer(
+          person,
+          room,
+          true,
+          error.publicStatus
+            ? error.message
+            : 'I couldn’t prepare this draft. Check your connection in Apps.',
+          { control: true },
+        )
+        return priv ? 'Draft unavailable.' : reply('Check your private agent chat. Nothing has been sent.')
+      }
+    }
     const rows = db.stream(person, room, false, -1)
     const relevant = rows.filter((m) => !m.bot && !m.artifact && !/^\s*>/.test(m.text))
     const command = /^(?:add (?:a )?task|todo|task|decision|remember)[: ]+(.{1,500})$/is.exec(request)
@@ -255,20 +304,40 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
     if (privateCount.test(request) || lookup) {
       // An external channel identity never stands in for the room owner.
       if (external) return reply('Ask in your private Rally chat to check a personal app.')
-      let result
+      let result, pick
+      const mail = /unread/i.test(request)
+      const slug = lookup?.app || (mail ? 'gmail' : 'github')
       try {
-        if (lookup) result = await apps.lookup(person, room, lookup, ai.selectRead)
+        let selected = accountId ?? book.preferred(person, slug)
+        const requested = /\s+(?:from|using)\s+["“]?([\p{L}\d _.@+-]{1,60})["”]?[?!]?$/iu
+          .exec(request)?.[1]
+          ?.trim()
+        if (requested && !accountId && (!lookup || apps.intent(request.split(/\s+(?:from|using)\s+/i)[0]))) {
+          const options = await book.list(person, slug)
+          const matches = options.filter((a) =>
+            [a.label, a.identity].some((name) => name?.toLowerCase() === requested.toLowerCase()),
+          )
+          if (matches.length !== 1) throw Object.assign(Error(), { code: 'ACCOUNT_REQUIRED' })
+          selected = matches[0].id
+        }
+        if (lookup) result = await apps.lookup(person, room, lookup, ai.selectRead, selected)
         else {
-          const mail = /unread/i.test(request)
-          const n = await apps.count(person, room, mail ? 'gmail' : 'github')
+          const n = await apps.count(person, room, slug, selected)
           result = (mail ? 'Unread inbox messages · ' : 'Open issues you authored · ') + n
         }
-      } catch {
+      } catch (error) {
         result = 'I couldn’t verify that lookup. Check the connection in Apps and try again.'
+        if (error.code === 'ACCOUNT_REQUIRED') {
+          const options = await book.list(person, slug).catch(() => [])
+          if (options.length) {
+            pick = { slug, request, options: options.map(({ id, label }) => ({ id, label })) }
+            result = 'Which account should I use for this lookup?'
+          }
+        }
       }
       // Even if a group request asks for the result to be public, only a
       // fixed acknowledgement may cross the member boundary.
-      answer(person, room, true, result, { control: true })
+      answer(person, room, true, result, { control: true, pick })
       return priv ? result : reply('I answered in your private agent chat.')
     }
     const duration =
@@ -343,10 +412,10 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
     return reply(result.value, { model: result.model })
   }
 
-  async function safeReply(user, room, post, priv, external) {
+  async function safeReply(user, room, post, priv, external, accountId) {
     if (!priv) working.set(room, (working.get(room) || 0) + 1)
     try {
-      return await respond(user, room, post, priv, external)
+      return await respond(user, room, post, priv, external, accountId)
     } catch {
       return answer(user, room, priv, 'I couldn’t verify those details. Please try again. Not booked.')
     } finally {
@@ -358,10 +427,16 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
     }
   }
 
-  async function send(me, room, { text, private: priv, nonce, replyTo }) {
+  async function send(me, room, { text, private: priv, nonce, replyTo, accountId }) {
     guard(me.id, room)
     text = line(text, 8000)
     check(typeof priv === 'boolean', 'Choose a conversation.', 400)
+    if (accountId !== undefined)
+      check(
+        priv && typeof accountId === 'string' && accountId.length > 0 && accountId.length <= 128,
+        'Select an account in private chat.',
+        400,
+      )
     const key = toRef('app', room, me.id, priv, line(nonce, 100))
     const fields = { text, author: me.name, actor: me.id }
     if (replyTo !== undefined) {
@@ -386,9 +461,9 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       const control = localOnly(text)
       const post = db.write(room, me.id, { ...fields, control }, key)
       if (!post) return
-      const local = localControl(me, room, text)
+      const local = actionIntent(text) ? db.prefs(me.id, room, 'share', null) : localControl(me, room, text)
       if (local) return answer(me.id, room, true, local, { control: true })
-      return safeReply(me.id, room, post, true, false)
+      return safeReply(me.id, room, post, true, false, accountId)
     }
     const mentioned = tag.test(text)
     const post = record(
@@ -449,5 +524,5 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       return null
     },
   }
-  return { state, send, share, sample, addTask, apps, bridge, close: () => browser.close() }
+  return { state, send, share, sample, addTask, apps, book, actions, bridge, close: () => browser.close() }
 }
