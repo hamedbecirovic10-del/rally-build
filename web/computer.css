@@ -76,9 +76,6 @@ dialog[aria-label='My computer'] header {
   height: 30px;
   width: 30px;
 }
-.computer-url .icon:hover:enabled {
-  background: var(--primary-hover);
-}
 .computer-error {
   color: var(--danger);
   padding: 4px 0 12px;
@@ -122,7 +119,7 @@ dialog[aria-label='My computer'] header {
 .computer-start {
   align-self: center;
   justify-self: center;
-  max-width: 360px;
+  max-width: 430px;
   padding: 16px;
   text-align: center;
 }
@@ -341,7 +338,7 @@ dialog[aria-label='My computer'] header {
 .shell-log p {
   margin: 0;
   color: var(--muted);
-  max-width: 64ch;
+  max-width: 72ch;
 }
 .shell-entry + .shell-entry {
   margin-top: 16px;
@@ -381,9 +378,14 @@ dialog[aria-label='My computer'] header {
   background: var(--ink);
   color: var(--canvas);
   height: 30px;
-  width: 30px;
   flex-shrink: 0;
-  border-radius: 50%;
+  width: auto;
+  padding: 0 10px;
+  font:
+    550 12px system-ui,
+    sans-serif;
+  border-radius: 16px;
+  gap: 5px;
 }
 .shell-stop {
   margin-left: auto;
@@ -404,4 +406,154 @@ dialog[aria-label='My computer'] header {
   .shell .computer-tools .icon {
     flex-shrink: 0;
   }
+}
+
+.computer-links-trigger {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 18px;
+  color: var(--secondary);
+  font-size: 13px;
+  gap: 5px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.computer-links-trigger svg.lucide,
+.computer-links svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.computer-links-trigger:hover,
+.computer-links-trigger[aria-expanded='true'] {
+  background: var(--field);
+  color: var(--accent);
+}
+.computer-links {
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.computer-links button {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 12px;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+.computer-links button:hover:enabled {
+  background: var(--field);
+}
+.computer-links button span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.computer-links button b,
+.computer-links button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.computer-links button b {
+  font-weight: 550;
+}
+.computer-links button small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-links button svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .computer-links-trigger {
+    padding: 0 5px;
+  }
+  .computer-links-trigger span {
+    display: none;
+  }
+}
+
+.computer-starters,
+.shell-starters > div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.computer-starters {
+  justify-content: center;
+}
+.computer-starters button.outline {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.shell-starters button {
+  background: var(--field);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.shell-starters button:hover:enabled {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.shell-starters > div {
+  margin: 14px 0;
+}
+.shell-starters p:last-child {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.shell-log {
+  cursor: text;
+}
+.shell-entry .shell-ok {
+  color: var(--good);
+}
+.shell-prompt {
+  border-radius: 0 0 14px 14px;
+}
+.shell-prompt:focus-within {
+  background: var(--field);
+  border-color: var(--accent);
+}
+.shell-prompt input {
+  min-width: 0;
+  flex: 1;
+}
+.shell-prompt .icon svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 500px) {
+  .computer-start {
+    padding: 12px;
+  }
+  .computer-start p {
+    margin-bottom: 12px;
+  }
+  .computer-starters button.outline {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .computer-starters button.outline svg {
+    display: none;
+  }
+  .shell-starters button {
+    padding: 5px 8px;
+  }
+}
+.shell-prompt .icon:hover:enabled,
+.computer-url .icon:hover:enabled {
+  background: var(--ink);
+  color: var(--canvas);
+  opacity: 0.86;
 }

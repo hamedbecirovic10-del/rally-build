@@ -1,15 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { ExternalLink, FileText, Reply, Smile, X } from 'lucide-react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ExternalLink, Download, Reply, Smile, X } from 'lucide-react'
+import { VoicePlayer } from './VoiceNote'
+import { ReadAnswer } from './VoiceTurns'
+import { FileLabel } from './Attachments'
 import { Bot, Portrait } from './avatars'
 import { ActionCard, AccountChoice } from './Actions'
 import { platformLabel } from './Groups'
+import './history.css'
 
 export function Quote({ post, cancel, jump }) {
   return (
     <div className="reply-quote">
       <button type="button" className="reply-target" onClick={() => jump(post)} title="Jump to message">
         <b>{post.author}</b>
-        <span>{post.text || 'Attachment'}</span>
+        <span>{post.text || (post.media?.[0]?.voice ? 'Voice message' : 'Attachment')}</span>
       </button>
       {cancel && (
         <button type="button" className="icon" aria-label="Cancel reply" onClick={cancel}>
@@ -20,7 +24,95 @@ export function Quote({ post, cancel, jump }) {
   )
 }
 
-export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl, act, busy, open }) {
+// Chat remounts on every member, room or audience change. Loaded pages and
+// in-flight responses never transfer to a different stream.
+export function Thread({ messages: latest, list, pin, request, ...props }) {
+  const { me, room, direct } = props
+  const [earlier, setEarlier] = useState([])
+  const [status, setStatus] = useState('idle')
+  const previous = useRef(latest)
+  const anchor = useRef(null)
+  const button = useRef(null)
+  const flight = useRef(null)
+  const before = (earlier[0] || latest[0])?.id
+
+  // The live window rolls forward on every new post. Keep rows which fell
+  // off its front while someone is reading, including during a page request.
+  useLayoutEffect(() => {
+    const old = previous.current
+    previous.current = latest
+    if (old[0]?.id === latest[0]?.id) return
+    const shift = old.findIndex((m) => m.id === latest[0]?.id)
+    if (shift > 0 && !pin.current) {
+      setEarlier((rows) => [...rows, ...old.slice(0, shift)])
+    } else {
+      flight.current = null
+      setEarlier([])
+      setStatus('idle')
+    }
+  }, [latest, pin])
+
+  useLayoutEffect(() => {
+    const point = anchor.current
+    if (point?.row.isConnected && !pin.current)
+      list.current.scrollTop += point.row.getBoundingClientRect().top - point.top
+    anchor.current = null
+  }, [earlier, list, pin])
+
+  const load = useCallback(async () => {
+    if (flight.current || !before) return
+    flight.current = before
+    setStatus('loading')
+    try {
+      const page = await request('history', { actor: me.id, room: room.id, private: direct, before })
+      if (flight.current !== before || !list.current) return
+      const row = list.current.querySelector('.message')
+      if (row) anchor.current = { row, top: row.getBoundingClientRect().top }
+      setEarlier((rows) => [...page.messages, ...rows])
+      setStatus(page.more ? 'idle' : 'end')
+    } catch {
+      if (flight.current === before) setStatus('error')
+    } finally {
+      if (flight.current === before) flight.current = null
+    }
+  }, [before, direct, me.id, room.id, list, request])
+
+  const canLoad = latest.length >= 250 && status !== 'end'
+  useEffect(() => {
+    if (!canLoad || status !== 'idle' || !button.current || !window.IntersectionObserver) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) load()
+      },
+      { root: list.current, rootMargin: '180px 0px 0px' },
+    )
+    observer.observe(button.current)
+    return () => observer.disconnect()
+  }, [canLoad, status, load, list])
+
+  return (
+    <>
+      {canLoad && (
+        <button
+          type="button"
+          className="older-messages"
+          ref={button}
+          disabled={status === 'loading'}
+          onClick={load}
+        >
+          {status === 'loading'
+            ? 'Loading earlier messages…'
+            : status === 'error'
+              ? 'Retry earlier messages'
+              : 'Load earlier messages'}
+        </button>
+      )}
+      <Rows {...props} messages={earlier.length ? [...earlier, ...latest] : latest} />
+    </>
+  )
+}
+
+function Rows({ messages, cards, room, me, direct, reply, jump, Rich, safeUrl, act, busy, open }) {
   const people = new Map(room.members.map((member) => [member.id, member]))
   return messages.map((m, i) => {
     const action = direct && m.actionId ? room.actions.find((a) => a.id === m.actionId) : null
@@ -38,6 +130,11 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl,
       !m.sample &&
       m.platform === prev.platform
     const person = people.get(m.actor)
+    const showProfile = () =>
+      open(
+        'profile',
+        person ? { id: person.id } : { source: { name: m.author, sample: m.sample, platform: m.platform } },
+      )
     const sentAt = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     const label = mine ? 'You' : m.bot ? 'Rally' : m.author
     return (
@@ -75,14 +172,27 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl,
                     variant={room.avatar}
                   />
                 ) : (
-                  <Portrait name={m.author} photo={person?.photo} size={33} />
+                  <button
+                    type="button"
+                    className="show-author"
+                    aria-label={'View profile of ' + label}
+                    onClick={showProfile}
+                  >
+                    <Portrait name={person?.name || m.author} photo={person?.photo} size={33} />
+                  </button>
                 ))}
             </div>
           )}
           <div className="bubble" title={compact ? sentAt : undefined}>
             {!compact && !mine && (
               <div className="author">
-                <b>{label}</b>
+                {m.bot ? (
+                  <b>{label}</b>
+                ) : (
+                  <button type="button" className="show-author" onClick={showProfile}>
+                    <b>{person?.name || label}</b>
+                  </button>
+                )}
                 {m.bot && <em>Agent</em>}
                 {m.platform && m.platform !== 'web' && <em>{platformLabel(m.platform)}</em>}
                 {m.sample && <em>Sample</em>}
@@ -101,22 +211,29 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl,
               </div>
             )}
             {m.quote && <Quote post={m.quote} jump={jump} />}
-            {m.media?.map((f, i) => (
-              <a
-                key={i}
-                href={safeUrl(f.url) || undefined}
-                target="_blank"
-                rel="noreferrer"
-                className="row attachment"
-              >
-                <FileText />
-                {f.name}
-              </a>
-            ))}
+            {m.media?.map((f, i) =>
+              f.voice ? (
+                <VoicePlayer file={f} key={i} />
+              ) : (
+                <a
+                  key={i}
+                  href={safeUrl(f.url) || undefined}
+                  download={f.name}
+                  className="file-chip"
+                  aria-label={f.url ? 'Download ' + f.name : f.name}
+                >
+                  <FileLabel file={f} />
+                  {f.url && <Download size={15} />}
+                </a>
+              ),
+            )}
             {m.text && (
               <p>
-                <Rich text={m.text} />
+                <Rich text={m.text} variant={room.avatar} sources={m.sources} />
               </p>
+            )}
+            {direct && m.bot && m.text && !action && !m.pick && (
+              <ReadAnswer text={m.text} variant={room.avatar} />
             )}
             {direct && m.actionId && <ActionCard card={action} act={act} open={open} busy={busy} />}
             {direct && m.pick && <AccountChoice pick={m.pick} act={act} busy={busy} />}
@@ -139,6 +256,7 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl,
             </button>
           )}
         </div>
+        {cards?.get(m.id)}
       </React.Fragment>
     )
   })

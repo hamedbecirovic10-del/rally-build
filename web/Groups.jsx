@@ -120,7 +120,13 @@ export function WhatsAppGuide({ status }) {
 }
 
 export function platformLabel(platform) {
-  const labels = { telegram: 'Telegram', discord: 'Discord', whatsapp: 'WhatsApp', linq: 'iMessage via Linq' }
+  const labels = {
+    call: 'Group call',
+    telegram: 'Telegram',
+    discord: 'Discord',
+    whatsapp: 'WhatsApp',
+    linq: 'iMessage via Linq',
+  }
   return labels[platform] || platform
 }
 

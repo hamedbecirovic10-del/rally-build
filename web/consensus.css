@@ -1,0 +1,203 @@
+.consensus .ballot-header,
+.ballot-submit,
+.ballot-saved,
+.ballot-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ballot-header span,
+.ballot-saved span,
+.ballot-submit > div,
+.ballot-footer > div,
+.ballot-result {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ballot-header span {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 580;
+}
+.ballot-header svg.lucide,
+.ballot-link svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.plan.consensus h2 {
+  margin: 12px 0 7px;
+  font-size: 20px;
+}
+.consensus p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ballot {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.ballot-option {
+  display: flex;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  transition:
+    background 0.16s,
+    border-color 0.16s;
+}
+.ballot-option.selected {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: color-mix(in srgb, var(--agent-color) 9%, transparent);
+}
+.ballot button[role='checkbox'] {
+  flex: 1;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  border-radius: 11px;
+}
+.ballot-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: 1.5px solid var(--quiet);
+}
+[aria-checked='true'] > .ballot-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--canvas);
+}
+.ballot-check svg.lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.ballot-star {
+  flex: none;
+  width: 44px;
+  border-radius: 10px;
+  color: var(--quiet);
+}
+.ballot-star[aria-pressed='true'] {
+  color: var(--accent);
+}
+.ballot-none {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.ballot-submit {
+  margin: 4px 0 0;
+  gap: 12px;
+}
+.ballot-submit > small {
+  flex: 1 1 152px;
+}
+.ballot-submit > div {
+  margin-left: auto;
+  gap: 16px;
+}
+.ballot-submit .primary {
+  border-radius: 24px;
+}
+.ballot-saved,
+.ballot-result {
+  color: var(--good);
+  margin: 12px 0 3px;
+  font-size: 13px;
+}
+.ballot-result {
+  background: var(--positive);
+  padding: 12px 14px;
+  gap: 10px;
+  border-radius: 12px;
+}
+.ballot-result strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.ballot-result small {
+  color: var(--good);
+}
+.ballot-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  margin: 16px 0 -9px;
+}
+.ballot-footer > div {
+  gap: 16px;
+  margin-left: auto;
+}
+.ballot-link {
+  min-height: 34px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  gap: 3px;
+}
+.ballot-remove {
+  color: var(--danger);
+}
+@media (hover: hover) {
+  .ballot-link:hover,
+  .ballot-star:hover {
+    color: var(--accent);
+  }
+  .ballot-option:not(.selected):hover,
+  .ballot-none:hover {
+    background: var(--faint);
+  }
+}
+@media (max-width: 480px) {
+  .ballot-submit > div {
+    width: 100%;
+  }
+  .ballot-submit .primary {
+    flex: 1;
+    min-height: 42px;
+  }
+  .ballot-link {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ballot-option {
+    transition: none;
+  }
+}
+@media (max-width: 480px) and (max-height: 740px) {
+  .plan.consensus {
+    padding: 12px;
+    margin-bottom: 0;
+  }
+  .plan.consensus h2 {
+    margin: 8px 0 4px;
+    font-size: 18px;
+  }
+  .ballot {
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .ballot button[role='checkbox'] {
+    min-height: 40px;
+    padding-block: 8px;
+  }
+  .ballot-submit {
+    gap: 6px;
+  }
+  .ballot-footer {
+    margin-top: 10px;
+    padding-top: 0;
+  }
+}

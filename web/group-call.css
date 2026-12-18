@@ -1,0 +1,186 @@
+.conversation:has(.group-call) :is(.jump-plan, .voice-tools) {
+  display: none;
+}
+.group-call {
+  --volume: 0;
+  flex: none;
+  container-type: inline-size;
+  background: color-mix(in srgb, var(--agent-color) 4%, var(--canvas));
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.group-call-inner {
+  width: min(100%, 892px);
+  margin: auto;
+  padding: 12px clamp(24px, 3.25vw, 52px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.group-call-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink);
+  line-height: 1.55;
+}
+.group-call-copy,
+.group-call-title strong,
+.group-call-copy small {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.group-call-title i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--good);
+}
+.group-call-title time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.group-call-terms {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--secondary);
+  flex: 1;
+  max-height: 26dvh;
+  overflow: auto;
+}
+.group-call-terms [role='alert'] {
+  color: var(--danger);
+}
+.group-call-copy small {
+  color: var(--muted);
+  font-size: 12px;
+  display: block;
+}
+.group-call[data-stage='live'] .group-call-copy {
+  flex: 1;
+}
+.group-call-people {
+  display: flex;
+  gap: 9px;
+  max-width: 42%;
+  overflow: auto;
+  padding: 6px;
+  scrollbar-width: none;
+}
+.group-call-person {
+  position: relative;
+  border-radius: 50%;
+  flex: none;
+  display: flex;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 130ms;
+}
+.group-call-person[data-speaking='true'] {
+  box-shadow:
+    0 0 0 2px var(--canvas),
+    0 0 0 4px var(--agent-color);
+}
+.group-call-person svg.lucide {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  background: var(--card);
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  border-radius: 50%;
+}
+.group-call button {
+  height: 36px;
+  min-width: 36px;
+  flex: none;
+  border-radius: 30px;
+  background: var(--hover);
+}
+.group-call button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.group-call button.call-join {
+  background: var(--agent-color);
+  color: #121212;
+  padding-inline: 15px;
+  font-weight: 600;
+}
+.group-call button.call-leave {
+  background: #d73448;
+  color: white;
+}
+.group-call button:hover:enabled {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.group-call button:active:enabled {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .group-call-bot {
+    transition: transform 100ms ease-out;
+  }
+  .group-call[data-hearing='true'] .group-call-bot {
+    transform: rotate(-7deg) translateY(-2px);
+  }
+  .group-call[data-bot-speaking='true'] .group-call-bot {
+    transform: translateY(calc(-6px * var(--volume))) scale(calc(1 + 0.11 * var(--volume)));
+  }
+}
+@container (max-width:740px) {
+  .group-call-inner {
+    padding: 10px 14px;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .group-call-copy {
+    flex: 1;
+  }
+  .group-call-terms {
+    order: 1;
+    flex: 0 0 100%;
+  }
+  .group-call-people {
+    max-width: 34%;
+  }
+}
+@container (max-width:445px) {
+  .group-call-inner {
+    padding: 9px 10px;
+    gap: 5px;
+  }
+  .group-call-people {
+    max-width: 24%;
+  }
+  .group-call-title time {
+    display: none;
+  }
+  .group-call-bot .bot {
+    width: 27px;
+  }
+  .group-call-copy small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 500px) {
+  .conversation:has(.group-call) .quick {
+    display: none;
+  }
+}
+@media (max-height: 740px) {
+  .conversation:has(.group-call) .welcome > .bot {
+    display: none;
+  }
+  .conversation:has(.group-call) .welcome {
+    padding-block: 8px;
+  }
+  .conversation:has(.group-call) .welcome h1 {
+    margin-top: 0;
+  }
+}

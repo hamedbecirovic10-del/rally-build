@@ -2,10 +2,10 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   Camera,
-  AtSign,
   BookOpen,
   Cable,
   CalendarDays,
@@ -31,6 +31,8 @@ import {
   Monitor,
   Moon,
   PanelRight,
+  Phone,
+  Paperclip,
   Plus,
   Send,
   Sun,
@@ -41,6 +43,14 @@ import {
 import { Bot, Portrait, RoomIcon, agentPalette } from './avatars'
 import { Groups, WhatsAppGuide, LinqGuide, platformLabel } from './Groups'
 import { Thread, Quote, EmojiButton } from './Thread'
+import { Voice } from './Voice'
+import { VoiceRecorder } from './VoiceNote'
+import { GroupCall } from './GroupCall'
+import { Attached, acceptFiles, encodeFiles, validateFiles } from './Attachments'
+import './conversation.css'
+import { Consensus } from './Consensus'
+import { TaskReview } from './TaskReview'
+import { Profile, Member } from './Profile'
 import { PhotoEditor } from './PhotoEditor'
 import { Apps } from './Apps'
 import { Auth } from './Auth'
@@ -77,11 +87,36 @@ function safeUrl(url) {
   if (url === sampleUrl) return '/sample'
   return /^https?:\/\//i.test(url) || /^\/(?![\\/])/.test(url) ? url : null
 }
-function Rich({ text = '' }) {
+function Mention({ variant }) {
+  return (
+    <mark className="rally-mention" aria-label="@Rally" title="@Rally">
+      <Bot variant={variant} size={22} />
+      <span className="mention-name">@Rally</span>
+    </mark>
+  )
+}
+function Rich({ text = '', variant, sources }) {
   return String(text)
     .split(/(https?:\/\/[^\s<>]+|@rally\b|\*\*[^*]+\*\*)/gi)
     .map((part, i) => {
       if (/^https?:/i.test(part)) {
+        const source = sources?.find((f) => part.startsWith(f.url))
+        if (source && safeUrl(source.url))
+          return (
+            <React.Fragment key={i}>
+              <a
+                className="source-link"
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                title={source.title}
+              >
+                <Globe />
+                {new URL(source.url).hostname.replace(/^www\./, '')}
+              </a>
+              {part.slice(source.url.length)}
+            </React.Fragment>
+          )
         const url = part.replace(/[.,!?)]+$/, '')
         return (
           <React.Fragment key={i}>
@@ -92,7 +127,7 @@ function Rich({ text = '' }) {
           </React.Fragment>
         )
       }
-      if (part.toLowerCase() === '@rally') return <mark key={i}>{part}</mark>
+      if (/^(?:\*\*)?@rally(?:\*\*)?$/i.test(part)) return <Mention key={i} variant={variant} />
       if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>
       return part
     })
@@ -365,13 +400,47 @@ function Plan({ plan, act, jump, busy, focusAction }) {
   )
 }
 
-function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump, focusAction }) {
-  const [replyTo, setReplyTo] = useState(null)
-  const [text, setText] = useState(''),
+function Chat({
+  room: r,
+  data,
+  act,
+  busy,
+  pending,
+  open,
+  direct,
+  setDirect,
+  jump,
+  focusAction,
+  offerOpenAI,
+  startPrivateCall,
+  callOpen,
+  closeCall,
+  drafts,
+}) {
+  const saved = direct ? null : drafts.current
+  const [replyTo, setReplyTo] = useState(saved?.replyTo || null)
+  const [recording, setRecording] = useState(false)
+  const [tagged, setTagged] = useState(saved?.tagged || false)
+  const [files, setFiles] = useState(saved?.files || []),
+    [fileError, setFileError] = useState(''),
+    [dragging, setDragging] = useState(false)
+  const fileInput = useRef(),
+    preparing = useRef(false)
+  function attach(incoming) {
+    if (busy || preparing.current || !incoming.length) return
+    const next = [...files, ...incoming]
+    const problem = validateFiles(next)
+    setFileError(problem || '')
+    if (!problem) setFiles(next)
+  }
+  const [text, setText] = useState(saved?.text || ''),
     [above, setAbove] = useState(false)
   const list = useRef(),
     composer = useRef(),
     pin = useRef(true)
+  useLayoutEffect(() => {
+    if (!direct) drafts.current = null
+  }, [direct, drafts])
   const messages = direct ? r.private : r.messages,
     last = messages.at(-1),
     p = r.plan
@@ -393,33 +462,86 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
     sizing.observe(list.current.firstElementChild)
     return () => sizing.disconnect()
   }, [])
+  function edit(str) {
+    const tag = !direct && !tagged && /^@rally(?=\s|[?!,.:])\s*/i.exec(str)
+    if (tag) setTagged(true)
+    setText(tag ? str.slice(tag[0].length) : str)
+  }
   function draft(str) {
-    setText(str)
+    edit(str)
     composer.current?.focus()
   }
   useLayoutEffect(() => {
     const el = composer.current
     el.style.height = 'auto'
     el.style.height = el.scrollHeight + 'px'
-  }, [text])
+  }, [text, tagged])
   const retry = useRef(null)
   async function send() {
-    const body = text.trim()
-    if (!body || busy) return
+    const body = ((tagged ? '@Rally ' : '') + text).trim()
+    if ((!body && !files.length) || busy || preparing.current) return
     pin.current = true
-    if (retry.current?.text !== body || retry.current?.replyTo !== replyTo?.id)
-      retry.current = { text: body, private: direct, nonce: crypto.randomUUID(), replyTo: replyTo?.id }
-    const result = await act('send', retry.current)
-    if (result) retry.current = null
-    if (result) {
-      setText((t) => (t === text ? '' : t))
-      setReplyTo(null)
-      composer.current?.focus()
+    preparing.current = true
+    try {
+      if (
+        retry.current?.text !== body ||
+        retry.current?.replyTo !== replyTo?.id ||
+        retry.current?.files !== files
+      )
+        retry.current = {
+          text: body,
+          private: direct,
+          nonce: crypto.randomUUID(),
+          replyTo: replyTo?.id,
+          files,
+        }
+      const result = await act('send', {
+        ...retry.current,
+        files: files.length ? await encodeFiles(files) : undefined,
+      })
+      if (result) {
+        retry.current = null
+        setText((t) => (t === text ? '' : t))
+        setTagged(false)
+        setReplyTo(null)
+        setFiles([])
+        setFileError('')
+        composer.current?.focus()
+      }
+    } catch (e) {
+      setFileError(e.message)
+    } finally {
+      preparing.current = false
     }
   }
+  // Keep the conversation readable when members move on to another topic.
+  // Place each live card beside the answer that produced it. Older cards
+  // outside the latest page remain reachable above the live window.
+  const cards = new Map()
+  function place(match, card) {
+    const key = messages.findLast(match)?.id
+    const entries = cards.get(key) || []
+    entries.push(card)
+    cards.set(key, entries)
+  }
+  if (!direct && p)
+    place(
+      (m) => m.bot && m.planId === p.id,
+      <Plan focusAction={focusAction} key={p.id} plan={p} act={act} jump={jump} busy={busy} />,
+    )
+  if (!direct && r.consensus)
+    place(
+      (m) => m.bot && m.choiceOf === r.consensus.source.id,
+      <Consensus key={r.consensus.id} value={r.consensus} room={r} act={act} busy={busy} jump={jump} />,
+    )
+  if (r.review?.private === direct)
+    place(
+      (m) => m.bot && r.review.request && m.reviewOf === r.review.request,
+      <TaskReview key={r.review.id} value={r.review} act={act} busy={busy} jump={jump} />,
+    )
   const starter = direct
-    ? ['My max is €16. Keep this private.', "I'm unavailable before 18:30.", 'Tell everyone I can make 7']
-    : ['@Rally plan dinner', '@Rally add task ', '@Rally remember ', '@Rally find 30 minutes tomorrow']
+    ? ['What did I miss?', 'Summarize my connected apps', 'Tell everyone I can make 7']
+    : ['@Rally add task ', '@Rally choose: ', '@Rally find 30 minutes tomorrow']
   return (
     <div className={'conversation' + (direct ? ' direct' : '')}>
       {direct && (
@@ -428,8 +550,12 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
           Only you and Rally can see this chat. Review any message before sharing it.
         </div>
       )}
+      {callOpen && !direct && <GroupCall room={r} me={data.me} act={act} busy={busy} onClose={closeCall} />}
       {!direct && p && above && (
-        <button className="jump-plan" onClick={bottom}>
+        <button
+          className="jump-plan"
+          onClick={() => document.getElementById('proposal')?.scrollIntoView({ block: 'center' })}
+        >
           <CalendarDays />
           {p.title} · View plan
           <ChevronRight />
@@ -450,8 +576,8 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               <Bot variant={r.avatar} size={66} mood={pending ? 'thinking' : 'idle'} />
               <h1>Welcome to {r.name}</h1>
               <p>
-                Bring your group together here. Mention <mark>@Rally</mark> to turn a conversation into a
-                plan.
+                Chat with your group. Mention <Mention variant={r.avatar} /> to research a question, track
+                decisions or plan together.
               </p>
               <div className="row wrap">
                 <button className="outline" onClick={() => open('invite')}>
@@ -476,12 +602,17 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               <Bot variant={r.avatar} size={62} mood={pending ? 'thinking' : 'idle'} />
               <h1>Private with Rally</h1>
               <p>
-                Tell Rally what works for you in {r.name}. The group can see a shared plan while your private
-                limits stay here.
+                Ask about {r.name}, review files or check your connected apps. Your replies stay here until
+                you choose to share.
               </p>
             </div>
           )}
+          {cards.get(undefined)}
           <Thread
+            cards={cards}
+            list={list}
+            pin={pin}
+            request={request}
             act={act}
             busy={busy}
             open={open}
@@ -497,9 +628,6 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               composer.current.focus()
             }}
           />
-          {!direct && p && (
-            <Plan focusAction={focusAction} key={p.id} plan={p} act={act} jump={jump} busy={busy} />
-          )}
           {direct && r.share && (
             <div key={r.share.id} className="plan">
               <small>Review before sharing with {r.name}</small>
@@ -532,41 +660,126 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
         </div>
       </div>
       <div className="composer-wrap">
+        {above && (
+          <button
+            type="button"
+            className="jump-latest"
+            onClick={bottom}
+            aria-label="Jump to latest message"
+            title="Jump to latest message"
+          >
+            <ArrowDown size={18} />
+          </button>
+        )}
         <div className="compose-inner">
-          {!messages.length && (
-            <div className="quick">
-              {starter.map((str) => (
-                <button key={str} onClick={() => draft(str)}>
-                  {str}
-                </button>
-              ))}
+          {!direct && tagged && !text && !files.length ? (
+            <div className="quick" aria-label="Group shortcuts">
+              <button onClick={() => draft('Extract action items')}>Extract tasks</button>
+              <button onClick={() => draft('Choose Weekend activity: Day trip | Workshop | Movie')}>
+                Private vote
+              </button>
+              <button onClick={() => draft('Find 30 minutes tomorrow')}>Find a time</button>
             </div>
+          ) : (
+            !messages.length && (
+              <div className="quick">
+                {starter.map((str) => (
+                  <button key={str} onClick={() => draft(str)}>
+                    <Rich text={str} variant={r.avatar} />
+                  </button>
+                ))}
+              </div>
+            )
           )}
           {replyTo && <Quote post={replyTo} cancel={() => setReplyTo(null)} jump={jump} />}
           <form
-            className="composer"
+            className={'composer' + (dragging ? ' file-drag' : '')}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault()
+                setDragging(true)
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              attach(e.dataTransfer.files)
+            }}
             onSubmit={(e) => {
               e.preventDefault()
               send()
             }}
           >
+            <Attached
+              files={files}
+              busy={busy}
+              direct={direct}
+              remove={(idx) => {
+                setFiles(files.filter((_, i) => idx !== i))
+                setFileError('')
+              }}
+            />
+            {fileError && (
+              <div role="alert" className="file-error">
+                {fileError}
+              </div>
+            )}
             {direct ? (
               <span className="private-mark">
                 <LockKeyhole />
               </span>
             ) : (
-              <Icon label="Mention Rally" onClick={() => draft(text ? text + ' @Rally ' : '@Rally ')}>
-                <AtSign />
+              <Icon
+                label="Mention Rally"
+                aria-pressed={tagged}
+                onClick={() => {
+                  setTagged(!tagged)
+                  composer.current.focus()
+                }}
+              >
+                <Bot variant={r.avatar} size={22} />
               </Icon>
+            )}
+            {tagged && (
+              <button
+                className="draft-mention"
+                aria-label="Remove Rally mention"
+                type="button"
+                onClick={() => {
+                  setTagged(false)
+                  composer.current.focus()
+                }}
+              >
+                <Bot variant={r.avatar} size={22} />
+              </button>
             )}
             <textarea
               rows="1"
               ref={composer}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                if (e.clipboardData.files.length) {
+                  e.preventDefault()
+                  attach(e.clipboardData.files)
+                }
+              }}
+              onChange={(e) => edit(e.target.value)}
               aria-label={direct ? 'Private message' : 'Group message'}
-              placeholder={direct ? 'Message Rally privately…' : 'Message or @Rally…'}
+              placeholder={direct ? 'Message Rally privately…' : tagged ? 'Ask Rally…' : 'Message or @Rally…'}
               onKeyDown={(e) => {
+                if (
+                  e.key === 'Backspace' &&
+                  tagged &&
+                  e.currentTarget.selectionStart === 0 &&
+                  e.currentTarget.selectionEnd === 0 &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault()
+                  setTagged(false)
+                }
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   send()
@@ -586,7 +799,54 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
             <Icon label="Open my computer" className="computer-trigger" onClick={() => open('computer')}>
               <Monitor />
             </Icon>
-            <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
+            <input
+              ref={fileInput}
+              hidden
+              aria-label="Upload files"
+              type="file"
+              accept={acceptFiles}
+              multiple
+              onChange={(e) => {
+                attach(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            <Icon
+              label="Attach files"
+              className="attach-trigger"
+              disabled={busy}
+              onClick={() => fileInput.current.click()}
+            >
+              <Paperclip />
+            </Icon>
+            {!callOpen && (recording || (!tagged && !text && !files.length && !replyTo)) && (
+              <VoiceRecorder
+                direct={direct}
+                act={act}
+                busy={busy}
+                room={r}
+                me={data.me}
+                onRecording={setRecording}
+              />
+            )}
+            {!callOpen && !recording && (
+              <Voice
+                me={data.me}
+                direct={direct}
+                offerOpenAI={offerOpenAI}
+                onPrivate={() => startPrivateCall({ text, tagged, files, replyTo })}
+                room={r}
+                act={act}
+                composer={composer}
+                setText={setText}
+                busy={busy}
+              />
+            )}
+            <button
+              className="send"
+              disabled={busy || (!tagged && !text.trim() && !files.length)}
+              aria-label="Send message"
+            >
               <ArrowUp aria-hidden="true" />
             </button>
           </form>
@@ -796,6 +1056,7 @@ const titles = {
   join: 'Join a group',
   invite: 'Invite people',
   members: 'Group info',
+  profile: 'Profile',
   profilePhoto: 'Profile photo',
   groupPhoto: 'Group photo',
   demo: 'Try a sample',
@@ -812,10 +1073,12 @@ const titles = {
 function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data, focusAction }) {
   const { kind, item } = modal,
     [code, setCode] = useState(''),
+    [reusable, setReusable] = useState(false),
     [copied, setCopied] = useState(false)
   const [platform, setPlatform] = useState(kind === 'pair' && typeof item === 'string' ? item : 'telegram'),
     [result, setResult] = useState('')
   const copyRef = useRef()
+  if (kind === 'profile') return <Profile item={item} data={data} busy={busy} act={act} open={open} />
   if (kind === 'profilePhoto' || kind === 'groupPhoto') {
     const group = kind === 'groupPhoto'
     const target = group ? r : data.me
@@ -871,13 +1134,37 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
     )
   if (kind === 'invite' || kind === 'pair') {
     const invite = kind === 'invite'
-    const setupNeeded =
-      !invite && (platform === 'whatsapp' || platform === 'linq') && !r[platform]?.configured
+    const setupNeeded = !invite && !r[platform]?.configured
+    const install =
+      platform === 'discord' && r.discord?.client
+        ? 'https://discord.com/oauth2/authorize?client_id=' +
+          r.discord.client +
+          '&scope=bot&permissions=68608'
+        : platform === 'telegram' && r.telegram?.username
+          ? 'https://t.me/' + r.telegram.username + '?startgroup=true'
+          : null
     return (
       <>
+        {invite && r.admin && !code && (
+          <label>
+            Link type
+            <select
+              value={reusable ? 'team' : 'single'}
+              disabled={busy}
+              onChange={(event) => setReusable(event.target.value === 'team')}
+            >
+              <option value="single">One person</option>
+              <option value="team">Multiple people</option>
+            </select>
+          </label>
+        )}
         <p className="muted">
           {invite
-            ? 'Share this link with people you want in ' + r.name + '.'
+            ? reusable
+              ? 'Anyone with the link can join ' +
+                r.name +
+                ' and read group history for as long as they remain a member. The link expires in 24 hours.'
+              : 'This link admits one person to ' + r.name + ' and expires in 24 hours.'
             : 'Get everyone’s consent before pairing with ' +
               r.name +
               '. Members of both chats may see shared messages. Send the command only in the chat you intend to pair.'}
@@ -895,18 +1182,47 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
                 </select>
               </label>
             )}
+            {!invite && ['telegram', 'discord'].includes(platform) && (
+              <div className="wa-guide">
+                <strong>
+                  {platformLabel(platform)} · {setupNeeded ? 'Server setup needed' : 'Pair this group'}
+                </strong>
+                {setupNeeded ? (
+                  <p>
+                    The Rally operator needs to connect a {platformLabel(platform)} bot once. Members never
+                    need a token.
+                  </p>
+                ) : (
+                  <p>
+                    {install && (
+                      <a href={install} target="_blank" rel="noreferrer">
+                        Add Rally to {platformLabel(platform)} <ExternalLink size={14} />
+                      </a>
+                    )}{' '}
+                    {platform === 'discord'
+                      ? 'A server admin must post the code in the intended channel.'
+                      : 'Make Rally a group admin, then have an admin post the code.'}{' '}
+                    Pairing applies only to this chat.
+                  </p>
+                )}
+              </div>
+            )}
             {!invite && platform === 'whatsapp' && <WhatsAppGuide status={r.whatsapp} />}
             {!invite && platform === 'linq' && <LinqGuide status={r.linq} />}
             <button
               className="primary full"
               disabled={busy || setupNeeded}
               onClick={async () => {
-                const res = await act(kind, invite ? {} : { platform })
+                const res = await act(kind, invite ? { reusable } : { platform })
                 if (res)
                   setCode(invite ? location.origin + '/#join=' + encodeURIComponent(res.code) : res.code)
               }}
             >
-              {invite ? 'Generate invite link' : 'Generate pairing code'}
+              {invite
+                ? reusable && r.sharedInviteExpiry
+                  ? 'Replace active team link'
+                  : 'Generate invite link'
+                : 'Generate pairing code'}
             </button>
           </>
         ) : (
@@ -942,6 +1258,28 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
             </div>
           </>
         )}
+        {invite && r.admin && r.sharedInviteExpiry && (
+          <div className="wa-guide">
+            <strong>Team link active</strong>
+            <p>
+              Anyone with the team link can join until {new Date(r.sharedInviteExpiry).toLocaleString()}.
+              Revoking it keeps existing members in the group.
+            </p>
+            <button
+              type="button"
+              className="outline"
+              disabled={busy}
+              onClick={async () => {
+                if (await act('invite', { revoke: true })) {
+                  if (reusable) setCode('')
+                  setCopied(false)
+                }
+              }}
+            >
+              Revoke team link
+            </button>
+          </div>
+        )}
       </>
     )
   }
@@ -962,18 +1300,7 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
           {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
         </h3>
         {r.members.map((m) => (
-          <div className="row person" key={m.id}>
-            <Portrait name={m.name} photo={m.photo} />
-            <span>
-              {m.name}
-              {m.id === data.me.id ? ' (you)' : ''}
-            </span>
-            {m.id === data.me.id && (
-              <button className="link person-edit" onClick={() => open('profilePhoto')}>
-                Edit photo
-              </button>
-            )}
-          </div>
+          <Member key={m.id} person={m} self={m.id === data.me.id} open={open} />
         ))}
         <button className="outline full" onClick={() => open('invite')}>
           <UserPlus />
@@ -1112,6 +1439,16 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   const [menu, setMenu] = useState(false),
     [rail, setRail] = useState(() => innerWidth > 1100)
   const [target, setTarget] = useState(null)
+  const [pendingCall, setPendingCall] = useState(null)
+  const [callRoom, setCallRoom] = useState(null)
+  const callOpen = !!r && !direct && r.id === callRoom
+  useEffect(() => {
+    if (!callOpen) setCallRoom(null)
+  }, [callOpen])
+  const drafts = useRef(null)
+  useEffect(() => {
+    if (pendingCall && direct) setPendingCall(null)
+  }, [pendingCall, direct])
   const close = (discard = false) => {
     setModal(
       discard !== true && modal?.kind === 'apps' && modal.item?.resume
@@ -1153,7 +1490,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   }, [menu, modal])
   function jump(msg) {
     if (innerWidth <= 1100) setRail(false)
-    if (!r.messages.find((m) => m.id === msg.id)) {
+    if (!r.messages.find((m) => m.id === msg.id) && (direct || !document.getElementById('msg-' + msg.id))) {
       open('source', msg)
       return
     }
@@ -1182,6 +1519,15 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     jump,
     direct,
     setDirect,
+    drafts,
+    callOpen,
+    closeCall: () => setCallRoom(null),
+    offerOpenAI: direct && !!r && pendingCall === r.id,
+    startPrivateCall(draft) {
+      drafts.current = draft
+      setPendingCall(r.id)
+      setDirect(true)
+    },
     focusAction(id) {
       setDirect(true)
       close()
@@ -1236,20 +1582,25 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
         </button>
         <div className="profile row">
           <button
-            className="profile-link"
+            className="edit-photo"
             aria-label="Edit profile photo"
             title="Edit profile photo"
             onClick={() => open('profilePhoto')}
           >
-            <span className="edit-photo">
-              <Portrait name={data.me.name} size={40} photo={data.me.photo} />
-              <span>
-                <Camera />
-              </span>
+            <Portrait name={data.me.name} size={40} photo={data.me.photo} />
+            <span>
+              <Camera />
             </span>
+          </button>
+          <button
+            className="profile-link"
+            aria-label="My profile"
+            title="My profile"
+            onClick={() => open('profile', { id: data.me.id })}
+          >
             <span className="profile-info">
               <b>{data.me.name}</b>
-              <small>{data.me.email}</small>
+              <small>@{data.me.username}</small>
             </span>
           </button>
           <Icon label="Sign out" disabled={!!busy} onClick={() => act('logout')}>
@@ -1296,6 +1647,15 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
                 </button>
               </div>
               <div className="row tools">
+                {!direct && (
+                  <Icon
+                    label={callOpen ? 'Close group call' : r.call ? 'Join group call' : 'Group call'}
+                    className={'room-phone' + (r.call || callOpen ? ' in-call' : '')}
+                    onClick={() => setCallRoom(callOpen ? null : r.id)}
+                  >
+                    <Phone />
+                  </Icon>
+                )}
                 <ThemeToggle />
                 {data.demo && r.admin && (
                   <Icon label="Try a sample" onClick={() => open('demo')}>
@@ -1463,7 +1823,7 @@ function App() {
       return result
     } catch (err) {
       // Computer details and errors belong solely to the private viewer.
-      if (action === 'computer' || action === 'terminal') throw err
+      if (action === 'computer' || action === 'terminal' || action === 'voice' || action === 'call') throw err
       if (uid === session.current) setError(err.message)
     } finally {
       if (!silent) {

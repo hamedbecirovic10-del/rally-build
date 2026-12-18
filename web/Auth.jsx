@@ -176,6 +176,7 @@ export function Auth({ onSuccess, request, joinCode, theme }) {
     try {
       const data = Object.fromEntries(new FormData(e.currentTarget))
       if (signup && invite) data.access = invite
+      if (!data.username) delete data.username
       const result = await request(signup ? 'signup' : 'login', data)
       history.replaceState(null, '', location.pathname + (result.joined ? '' : location.hash))
       await onSuccess()
@@ -224,6 +225,22 @@ export function Auth({ onSuccess, request, joinCode, theme }) {
             <label key="name">
               Display name
               <input autoComplete="name" name="name" placeholder="Your name" required maxLength={48} />
+            </label>
+          )}
+          {signup && (
+            <label key="username">
+              Username
+              <input
+                name="username"
+                placeholder="Auto-assigned if left blank"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                minLength={3}
+                maxLength={24}
+                pattern="[a-zA-Z0-9_]{3,24}"
+                title="3 to 24 letters, numbers or underscores"
+              />
             </label>
           )}
           <label key="email">

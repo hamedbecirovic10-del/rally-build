@@ -86,8 +86,13 @@ async function terminalChecks(actor, room) {
         expires,
         ...(data.op === 'run'
           ? {
-              output: data.command === 'pwd' ? '/workspace' : '<img src=x> ' + marker,
-              exitCode: data.command === 'pwd' ? 0 : 2,
+              output:
+                data.command === 'pwd'
+                  ? '/workspace'
+                  : data.command === 'silent'
+                    ? ''
+                    : '<img src=x> ' + marker,
+              exitCode: ['pwd', 'silent'].includes(data.command) ? 0 : 2,
             }
           : {}),
       },
@@ -99,7 +104,12 @@ async function terminalChecks(actor, room) {
   const log = dialog.getByRole('log', { name: 'Terminal output' })
   await terminal.click()
   await dialog.getByText('Private Linux sandbox').waitFor()
-  await input.fill('pwd')
+  await dialog.getByText('Idle', { exact: true }).waitFor()
+  await snap('terminal-idle')
+  await click('pwd')
+  assert.equal(await input.inputValue(), 'pwd')
+  assert(await input.evaluate((el) => document.activeElement === el))
+  assert(!calls.some((c) => c.op === 'run'))
   await input.press('Enter')
   await log.getByText('/workspace').waitFor()
   await snap('terminal')
@@ -125,6 +135,9 @@ async function terminalChecks(actor, room) {
   await input.press('ArrowUp')
   assert.equal(await input.inputValue(), '')
   assert(!(await log.innerText()).includes(marker))
+  await input.fill('silent')
+  await input.press('Enter')
+  await log.getByText('Done · no output').waitFor()
   await input.fill('expiry')
   await input.press('Enter')
   await log.getByText('Exit code 2').waitFor()
@@ -161,7 +174,7 @@ async function terminalChecks(actor, room) {
   assert(calls.every((c) => c.actor === actor && c.room === room))
   assert.deepEqual(
     calls.filter((c) => c.op === 'run').map((c) => c.command),
-    ['pwd', 'test-output', 'expiry', 'test-output', 'pwd', 'pwd'],
+    ['pwd', 'test-output', 'silent', 'expiry', 'test-output', 'pwd', 'pwd'],
   )
   await page.setViewportSize({ width: 1512, height: 910 })
   await click('Close')
@@ -194,6 +207,10 @@ try {
   await dialog.getByText('No active session', { exact: true }).waitFor()
   await dialog.getByText(/Private · Only you here/).waitFor()
   await snap('computer-start')
+  await address.fill('find pizza Vienna')
+  await click('Open page')
+  await dialog.getByText(/To search the web/).waitFor()
+  assert(!operations.some((op) => op.op === 'open'))
   await terminalChecks(actor, room)
   const result = await operate('Open sample menu', 'open')
   assert.equal(result.url, MENU_URL)

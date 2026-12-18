@@ -32,7 +32,7 @@ function namesOnly(short, example) {
     short,
     example,
     detail:
-      'Rally can show up to five names for you in private chat when your account supports this read. Other members never receive the list.',
+      'Ask for a simple list of names or a private summary of recent items when the provider supports it.',
   }
 }
 const permissions = {
@@ -44,35 +44,35 @@ const permissions = {
     short: 'Channels and messages',
     example: 'List my Slack channels',
     detail:
-      'Rally can show up to five channel names privately. You can also prepare a message for a channel by ID and review it before posting.',
+      'List channels or search message previews privately. Review a message before posting to a channel.',
   },
   notion: namesOnly('Page titles', 'Show my Notion pages'),
   googlecalendar: {
+    example: 'What’s on my calendar tomorrow?',
     short: 'Availability and events',
     detail:
-      'All connected primary calendars inform availability, including non-default accounts. Save an approved plan privately with no guests after a separate review.',
+      'All connected primary calendars inform group availability. Your event titles and dates stay in private chat. Review a personal calendar hold before saving.',
   },
   gmail: {
     example: 'How many unread Gmail messages do I have?',
     short: 'Unread counts and email',
-    detail:
-      'Rally can count unread messages privately without showing email contents. Compose an email from the selected account and review the recipients, subject and message before sending.',
+    detail: 'Count unread mail, summarize your inbox or review an email before sending.',
   },
   outlook: {
-    short: 'Prepare and send email',
-    detail:
-      'Prepare an email from your Outlook account. Review the recipients, subject and message before sending.',
+    example: 'Summarize my Outlook inbox',
+    short: 'Inbox summaries and email',
+    detail: 'Ask for a private summary of inbox previews or upcoming events. Review an email before sending.',
   },
   todoist: {
-    short: 'Add tasks to your inbox',
-    detail:
-      'Prepare a task for your Todoist inbox. Review its title and optional description before adding it.',
+    example: 'Summarize my Todoist tasks',
+    short: 'Read and prepare tasks',
+    detail: 'Summarize tasks and projects privately. Review a task before adding it to your inbox.',
   },
   github: {
     example: 'How many GitHub issues did I open?',
     short: 'Count and open issues',
     detail:
-      'Rally can privately count open issues you authored. You can also prepare a new issue and review the repository, title and description before publishing.',
+      'Count issues you authored or summarize recent open issues and repositories privately. Review any new issue before publishing.',
   },
 }
 const composeActions = {
@@ -86,7 +86,7 @@ const composeActions = {
 const privateReads = {
   short: 'Account connection',
   detail:
-    'Connect this app once for your account. Rally can check for compatible read-only lists when you ask by name in private chat. Some apps have no supported lists.',
+    'Ask for a private summary by app name. Rally checks for compatible read-only lists. Some apps have no supported lists.',
 }
 const normalize = (s) =>
   String(s)
@@ -800,6 +800,9 @@ export function Apps({ act, room, busy, open, askPrivately, compose, initialSlug
                   <p className={selected.slug === 'googlecalendar' ? 'account-calendar' : ''}>
                     {(permissions[selected.slug] || privateReads).detail}
                   </p>
+                  <small>
+                    Private summaries send titles, dates or previews to Rally’s AI provider for one reply.
+                  </small>
                   {example && !linked && <small>Try in private chat · “{example}”</small>}
                   {(example || selected.slug === 'googlecalendar') && (
                     <div>
@@ -926,7 +929,8 @@ export function Apps({ act, room, busy, open, askPrivately, compose, initialSlug
             <div className="apps-grid">{connected.map(card)}</div>
             <small className="apps-privacy">
               <LockKeyhole />
-              Your accounts work across groups. Private results and display names stay with you.
+              Try “Summarize my connected apps” in private chat. Short previews go to Rally’s AI provider for
+              that reply only.
             </small>
           </>
         ) : (

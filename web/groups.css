@@ -771,3 +771,12 @@
     background: transparent;
   }
 }
+.tools .room-phone.in-call {
+  background: var(--tint);
+  color: var(--accent);
+}
+@media (max-width: 440px) {
+  .top .tools:has(.room-phone) .icon[aria-label='Try a sample'] {
+    display: none;
+  }
+}

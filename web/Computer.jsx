@@ -7,6 +7,7 @@ import {
   Eraser,
   FlaskConical,
   Globe,
+  Link2,
   LockKeyhole,
   Monitor,
   Power,
@@ -30,6 +31,7 @@ function Control({ label, children, ...props }) {
 export function Computer({ room, act, sampleUrl }) {
   const [tab, setTab] = useState('Chrome')
   const browser = tab === 'Chrome'
+  const focusInput = useRef(true)
   return (
     <section className="computer">
       <div className="computer-private">
@@ -46,10 +48,14 @@ export function Computer({ room, act, sampleUrl }) {
             aria-controls={'screen-' + name}
             aria-selected={tab === name}
             tabIndex={tab === name ? 0 : -1}
-            onClick={() => setTab(name)}
+            onClick={(event) => {
+              focusInput.current = event.detail > 0
+              setTab(name)
+            }}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
               e.preventDefault()
+              focusInput.current = false
               const next = browser ? 'Terminal' : 'Chrome'
               setTab(next)
               document.getElementById('tool-' + next).focus()
@@ -61,24 +67,27 @@ export function Computer({ room, act, sampleUrl }) {
         ))}
       </div>
       <div id="screen-Chrome" role="tabpanel" aria-labelledby="tool-Chrome" hidden={!browser}>
-        {browser && <Browser room={room} act={act} sampleUrl={sampleUrl} />}
+        {browser && <Browser focusInput={focusInput} room={room} act={act} sampleUrl={sampleUrl} />}
       </div>
       <div id="screen-Terminal" role="tabpanel" aria-labelledby="tool-Terminal" hidden={browser}>
-        <Shell room={room} act={act} visible={!browser} />
+        <Shell focusInput={focusInput} room={room} act={act} visible={!browser} />
       </div>
     </section>
   )
 }
 
-function Browser({ room, act, sampleUrl }) {
+function Browser({ room, act, sampleUrl, focusInput }) {
   const [view, setView] = useState(null)
   const [input, setInput] = useState(null)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState('')
   const [zoom, setZoom] = useState(false)
+  const [showLinks, setShowLinks] = useState(false)
+  const [sampleOnly, setSampleOnly] = useState(false)
   const request = useRef(null)
   const currentAct = useRef(act)
   currentAct.current = act
+  const field = useRef(null)
   const address = input ?? view?.url ?? ''
   const screen =
     view?.active && typeof view.image === 'string' && view.image.startsWith('data:image/jpeg;base64,')
@@ -86,6 +95,8 @@ function Browser({ room, act, sampleUrl }) {
       : null
   const busy = !!progress
   const active = view?.active === true
+  const links = view?.links ?? []
+  const listing = showLinks && links.length > 0
 
   async function run(op, fields = {}, auto = false) {
     // Polls never overlap a command. An explicit command supersedes any
@@ -101,6 +112,7 @@ function Browser({ room, act, sampleUrl }) {
       const data = await currentAct.current('computer', { op, ...fields }, true)
       if (ticket !== request.current) return
       if (typeof data?.active !== 'boolean') throw Error('Could not verify the browser session.')
+      setSampleOnly(data.publicWeb === false)
       setView(
         data.active
           ? {
@@ -110,10 +122,14 @@ function Browser({ room, act, sampleUrl }) {
               title: data.title,
               provider: data.provider,
               expires: data.expires,
+              links: Array.isArray(data.links) ? data.links : [],
             }
           : { active: false },
       )
-      if (!data.active || op === 'open' || op === 'back') setZoom(false)
+      if (!data.active || op === 'open' || op === 'back' || op === 'refresh') {
+        setZoom(false)
+        setShowLinks(false)
+      }
       if (op === 'stop' || op === 'open' || op === 'back' || op === 'refresh') setInput(null)
       if (auto)
         setError((prev) => (prev === 'Could not check the session. Refresh the view to retry.' ? '' : prev))
@@ -138,10 +154,18 @@ function Browser({ room, act, sampleUrl }) {
       if (!document.hidden) void run('status', {}, true)
     }
     void run('status')
+    // After the native dialog opens, desktop users can type immediately.
+    // Never summon the mobile keyboard or interrupt arrow-key tab navigation.
+    const frame = requestAnimationFrame(() => {
+      if (focusInput.current && matchMedia('(pointer: fine)').matches)
+        field.current?.focus({ preventScroll: true })
+      focusInput.current = false
+    })
     const timer = setInterval(poll, 3000)
     document.addEventListener('visibilitychange', poll)
     return () => {
       request.current = null
+      cancelAnimationFrame(frame)
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
     }
@@ -164,7 +188,12 @@ function Browser({ room, act, sampleUrl }) {
         className="computer-bar"
         onSubmit={(e) => {
           e.preventDefault()
-          if (address.trim() && !busy) void run('open', { url: address.trim() })
+          if (!address.trim() || (busy && progress !== 'status')) return
+          if (/\s/.test(address.trim())) {
+            setError('Enter a website like wikipedia.org. To search the web, ask Rally in chat.')
+            return
+          }
+          void run('open', { url: address.trim() })
         }}
       >
         <Control label="Back" onClick={() => run('back')} disabled={busy || !active}>
@@ -176,7 +205,12 @@ function Browser({ room, act, sampleUrl }) {
         <div className="computer-url">
           <Globe />
           <input
+            ref={field}
             aria-label="Page address"
+            enterKeyHint="go"
+            onFocus={(event) => {
+              if (input == null) event.currentTarget.select()
+            }}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="none"
@@ -185,7 +219,7 @@ function Browser({ room, act, sampleUrl }) {
             maxLength={2048}
             value={address}
             disabled={busy && progress !== 'status'}
-            placeholder="Enter a public HTTPS address"
+            placeholder={sampleOnly ? 'Sample menu only' : 'Enter a public web address'}
             onChange={(e) => setInput(e.target.value)}
           />
           <button
@@ -193,11 +227,26 @@ function Browser({ room, act, sampleUrl }) {
             className="icon"
             title="Open page"
             aria-label="Open page"
-            disabled={busy || !address.trim()}
+            disabled={(busy && progress !== 'status') || !address.trim()}
           >
             <ArrowRight />
           </button>
         </div>
+        {!!links.length && (
+          <button
+            type="button"
+            className="computer-links-trigger"
+            aria-expanded={listing}
+            aria-label="Page links"
+            title="Page links"
+            disabled={busy}
+            onClick={() => setShowLinks(!listing)}
+          >
+            <Link2 />
+            <span>Links</span>
+            {links.length}
+          </button>
+        )}
       </form>
       {error && (
         <div className="computer-error" role="alert">
@@ -205,7 +254,19 @@ function Browser({ room, act, sampleUrl }) {
         </div>
       )}
       <div className="computer-frame" aria-busy={busy}>
-        {screen ? (
+        {listing ? (
+          <nav className="computer-links" aria-label="Links from this page">
+            {links.map(({ label, url }) => (
+              <button type="button" key={url} disabled={busy} onClick={() => run('open', { url })}>
+                <span>
+                  <b>{label}</b>
+                  <small dir="ltr">{url}</small>
+                </span>
+                <ArrowRight />
+              </button>
+            ))}
+          </nav>
+        ) : screen ? (
           <div className={'computer-screen' + (zoom ? ' zoom' : '')}>
             <img
               src={screen}
@@ -225,16 +286,33 @@ function Browser({ room, act, sampleUrl }) {
                     ? 'Open a page with Rally'
                     : 'Checking browser session'}
             </h3>
-            <p>Read public pages in an isolated browser. Sign-ins, forms and scripts are disabled.</p>
-            <button
-              type="button"
-              className="outline"
-              disabled={busy}
-              onClick={() => run('open', { url: sampleUrl })}
-            >
-              <FlaskConical />
-              Open sample menu
-            </button>
+            <p>
+              {sampleOnly
+                ? 'Public browsing is off on this server. You can still explore the sample menu.'
+                : 'Type a website above, then press Enter. Choose Links to explore a page. Scripts and sign-ins stay off.'}
+            </p>
+            <div className="computer-starters">
+              {!sampleOnly && view && (
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => run('open', { url: 'https://www.wikipedia.org/' })}
+                >
+                  <Globe />
+                  Open Wikipedia
+                </button>
+              )}
+              <button
+                type="button"
+                className="outline"
+                disabled={busy}
+                onClick={() => run('open', { url: sampleUrl })}
+              >
+                <FlaskConical />
+                Open sample menu
+              </button>
+            </div>
           </div>
         )}
         {busy && screen && (
@@ -262,13 +340,25 @@ function Browser({ room, act, sampleUrl }) {
           <Control label="Refresh view" disabled={busy} onClick={() => run('status')}>
             <RefreshCw className={progress === 'status' ? 'spin' : ''} />
           </Control>
-          <Control label={zoom ? 'Fit screen' : 'Zoom in'} disabled={!screen} onClick={() => setZoom(!zoom)}>
+          <Control
+            label={zoom ? 'Fit screen' : 'Zoom in'}
+            disabled={!screen || listing}
+            onClick={() => setZoom(!zoom)}
+          >
             {zoom ? <ZoomOut /> : <ZoomIn />}
           </Control>
-          <Control label="Scroll up" disabled={!active || busy} onClick={() => run('scroll', { dy: -550 })}>
+          <Control
+            label="Scroll up"
+            disabled={!active || busy || listing}
+            onClick={() => run('scroll', { dy: -550 })}
+          >
             <ArrowUp />
           </Control>
-          <Control label="Scroll down" disabled={!active || busy} onClick={() => run('scroll', { dy: 550 })}>
+          <Control
+            label="Scroll down"
+            disabled={!active || busy || listing}
+            onClick={() => run('scroll', { dy: 550 })}
+          >
             <ArrowDown />
           </Control>
         </div>
@@ -288,7 +378,7 @@ function Browser({ room, act, sampleUrl }) {
 
 // History belongs to this private dialog only. The room/account key on
 // Workspace also discards it on navigation, logout and account changes.
-function Shell({ act, room, visible }) {
+function Shell({ act, room, visible, focusInput }) {
   const [lines, setLines] = useState([])
   const [input, setInput] = useState('')
   const [index, setIndex] = useState(null)
@@ -330,7 +420,7 @@ function Shell({ act, room, visible }) {
       if (request.current !== ticket) return
       if (typeof result?.active !== 'boolean') throw Error('Could not verify the terminal session.')
       setSession({ active: result.active, expires: result.expires })
-      if (!result.active) clear()
+      if (!result.active && (op !== 'status' || session?.active)) clear()
       if (op === 'run' && result.active) {
         const output = typeof result.output === 'string' ? result.output : ''
         setLines((prev) => [...prev.slice(-49), { command, output, exit: result.exitCode }])
@@ -380,8 +470,13 @@ function Shell({ act, room, visible }) {
   useEffect(() => {
     if (!visible) return
     log.current.scrollTop = log.current.scrollHeight
-    if (!progress && session && document.activeElement?.getAttribute('role') !== 'tab') {
-      prompt.current.focus({ preventScroll: true })
+    if (
+      !progress &&
+      session &&
+      (focusInput.current || document.activeElement?.getAttribute('role') !== 'tab')
+    ) {
+      if (matchMedia('(pointer: fine)').matches) prompt.current.focus({ preventScroll: true })
+      focusInput.current = false
     }
   }, [lines, progress, visible, session])
 
@@ -416,12 +511,38 @@ function Shell({ act, room, visible }) {
       </div>
       <p className="shell-safety">No network access. Keep passwords and API keys out of commands.</p>
       <div className="shell-screen">
-        <div ref={log} className="shell-log" role="log" aria-label="Terminal output" tabIndex={0}>
+        <div
+          ref={log}
+          className="shell-log"
+          role="log"
+          aria-label="Terminal output"
+          tabIndex={0}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !window.getSelection()?.toString())
+              prompt.current?.focus()
+          }}
+        >
           {!lines.length && !running && (
-            <p>
-              Each command starts in your workspace. Files stay here until you stop the sandbox or it times
-              out.
-            </p>
+            <div className="shell-starters">
+              <p>Type a command below or pick one to try. Press Enter to run it.</p>
+              <div>
+                {['pwd', 'ls -la', 'uname -s'].map((example) => (
+                  <button
+                    type="button"
+                    key={example}
+                    disabled={!session || !!progress}
+                    onClick={() => {
+                      setInput(example)
+                      setIndex(null)
+                      prompt.current?.focus()
+                    }}
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+              <p>Each command starts in your workspace. Files last up to five minutes.</p>
+            </div>
           )}
           {lines.map(({ command, output, exit }, i) => (
             <div className="shell-entry" key={i}>
@@ -429,6 +550,7 @@ function Shell({ act, room, visible }) {
                 <span>$</span> {command}
               </div>
               {output && <pre>{output}</pre>}
+              {!output?.trim() && exit === 0 && <small className="shell-ok">Done · no output</small>}
               {Number.isInteger(exit) && exit !== 0 && <small>Exit code {exit}</small>}
             </div>
           ))}
@@ -458,13 +580,14 @@ function Shell({ act, room, visible }) {
           <input
             ref={prompt}
             aria-label="Command"
+            enterKeyHint="go"
             disabled={!session || !!progress}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
             maxLength={4096}
-            placeholder="Enter a command"
+            placeholder={running ? 'Running…' : 'Enter a command'}
             value={input}
             onKeyDown={navigate}
             onChange={(e) => {
@@ -479,7 +602,7 @@ function Shell({ act, room, visible }) {
             className="icon"
             disabled={!input.trim() || !!progress || !session}
           >
-            <ArrowRight />
+            Run <ArrowRight />
           </button>
         </form>
       </div>

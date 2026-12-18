@@ -295,7 +295,7 @@ async function run(connected = false) {
     await mobile.locator('.heading img').waitFor()
     await mobile.locator('.heading').click()
     assert.equal(await btn('Edit group photo', mobile).count(), 0)
-    await mobile.locator('dialog .person img').waitFor()
+    await mobile.locator('dialog .member-link img').waitFor()
     await mobile.keyboard.press('Escape')
     await press('Open navigation', mobile)
     await press('Edit profile photo', mobile)

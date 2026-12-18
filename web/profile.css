@@ -1,0 +1,139 @@
+.public-profile {
+  overflow-wrap: anywhere;
+}
+.public-profile .identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 0 20px;
+  text-align: center;
+}
+.public-profile .identity .edit-photo {
+  padding: 0;
+  border-radius: 50%;
+}
+.public-profile .identity .edit-photo span:last-child {
+  width: 26px;
+  height: 26px;
+  right: 0;
+  bottom: 0;
+}
+.public-profile .identity .edit-photo svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.public-profile .identity h2 {
+  max-width: 100%;
+  margin: 12px 0 0;
+  letter-spacing: -0.7px;
+  font-size: 23px;
+}
+.public-profile .handle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 500;
+  max-width: 100%;
+  padding: 2px 6px;
+}
+.public-profile .handle svg.lucide {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.profile-bio {
+  white-space: pre-wrap;
+  font-size: 15px;
+  color: var(--body);
+  text-align: center;
+  margin: 0 auto 22px;
+  max-width: 32ch;
+}
+.public-profile .profile-scope {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 14px 0 2px;
+}
+.public-profile form textarea {
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+  min-height: 84px;
+  width: 100%;
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--field-border);
+  padding: 10px;
+  border-radius: 10px;
+  display: block;
+  margin: 6px 0;
+}
+.public-profile form .row {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+button.member-link {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px;
+  border-radius: 12px;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+}
+button.member-link:hover {
+  background: var(--faint);
+}
+.member-link span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.member-link .portrait {
+  flex: none;
+}
+.member-link small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.member-link svg.lucide {
+  margin-left: auto;
+  color: var(--muted);
+  flex: none;
+  width: 16px;
+}
+.member-link + button.full {
+  margin-top: 16px;
+}
+.message button.show-author {
+  display: flex;
+  color: inherit;
+  font-size: inherit;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  text-align: left;
+}
+.message button.show-author:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.message .sender-icon button.show-author {
+  border-radius: 50%;
+}
+.message .sender-icon button.show-author:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.sidebar .profile button.edit-photo {
+  width: auto;
+  min-width: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
