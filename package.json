@@ -35,10 +35,14 @@
     "chat-files": "node test/chat-files.mjs",
     "profiles": "node test/profile-ui.mjs",
     "history": "node test/history-ui.mjs",
-    "channels": "node scripts/channels.mjs"
+    "channels": "node scripts/channels.mjs",
+    "meetups": "node test/meetups.mjs",
+    "memory": "node test/memory.mjs",
+    "mobile": "node test/mobile.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^3.0.0",
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "cheerio": "^1.2.0",
     "ipaddr.js": "^2.5.0",
     "jpeg-js": "^0.4.4",

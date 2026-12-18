@@ -144,7 +144,7 @@ function Showcase() {
   )
 }
 
-export function Auth({ onSuccess, request, joinCode, theme }) {
+export function Auth({ onSuccess, request, joinCode, theme, preview }) {
   const params = new URLSearchParams(location.search)
   const [signup, setSignup] = useState(!params.has('login'))
   const [busy, setBusy] = useState(false)
@@ -161,7 +161,7 @@ export function Auth({ onSuccess, request, joinCode, theme }) {
     window.addEventListener('hashchange', followInvite)
     return () => window.removeEventListener('hashchange', followInvite)
   }, [joinCode])
-  const starting = params.has('start') || params.has('login') || params.has('room') || invite
+  const starting = preview || params.has('start') || params.has('login') || params.has('room') || invite
   useEffect(() => {
     // Discard any legacy registration fragment, preserving member invitations.
     if (!invite && new URLSearchParams(location.hash.slice(1)).has('access'))
@@ -284,6 +284,27 @@ export function Auth({ onSuccess, request, joinCode, theme }) {
             {signup ? 'Create account' : 'Sign in'}{' '}
             {busy ? <LoaderCircle className="spin" /> : <ArrowRight />}
           </button>
+          {preview && !joinCode() && (
+            <button
+              type="button"
+              className="outline full guest-start"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await request('preview', {})
+                  history.replaceState(null, '', location.pathname)
+                  await onSuccess()
+                } catch (err) {
+                  setError(err.message)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              <Bot size={24} /> Start a fresh demo
+            </button>
+          )}
           <div className="switch">
             {signup ? 'Already have an account?' : 'New to Rally?'}{' '}
             <button

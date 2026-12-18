@@ -1,3 +1,4 @@
+import { meetupSummary } from './meetups.mjs'
 import { check, line, hash, uid } from './ledger-core.mjs'
 import { personal, shared, affectsPlan, choose, clock, proposal } from './choices.mjs'
 import { attach, decodeFiles, documents } from './files.mjs'
@@ -7,7 +8,7 @@ import { groupCalls } from './group-call.mjs'
 import { createConsensus } from './consensus.mjs'
 import { taskReviews, asksForReview } from './task-review.mjs'
 import { brain } from './reasoning.mjs'
-import { agentContext } from './context.mjs'
+import { agentContext, localRecall } from './context.mjs'
 import { briefingLanguage, localBriefing } from './briefing.mjs'
 import { MENU_URL } from './menu.mjs'
 import { accountBook } from './accounts.mjs'
@@ -34,6 +35,7 @@ export function createWorkspace(
   env = process.env,
   provider = fetch,
   appTransport = fetch,
+  previewRecall,
 ) {
   const guard = (person, room) => db.require(person, room)
   const ai = brain(env, provider)
@@ -89,10 +91,30 @@ export function createWorkspace(
   }
   const localOnly = (text) => personalApp(text) || Object.keys(personal(text)).length > 0
 
-  function state(me, selected) {
+  function state(me, selected, overview = false) {
     const groups = me ? db.groups(me.id) : []
+    for (const group of groups) {
+      const summary = meetupSummary(db, group.id, me.id)
+      if (summary) group.meetups = summary
+      if (db.previewRoom?.(me.id, group.id)) group.memoryPreview = true
+    }
     const top = { me: me && { ...me, photo: db.profilePhoto(me.id) }, groups, demo, model: ai.name }
     if (!me || (!selected && !groups.length)) return top
+    // The phone's tabs need public summaries, never another room's private
+    // messages, pending shares, evidence screenshots or calendar settings.
+    if (!selected && overview) {
+      for (const group of groups) {
+        const plan = db.proposal(me.id, group.id)
+        if (plan) {
+          const { id, title, kind, start, end, date, zone, status, canVote } = plan
+          group.plan = { id, title, kind, start, end, date, zone, status, canVote }
+        }
+        group.tasks = db
+          .rows("SELECT id,text,done FROM artifacts WHERE room=? AND kind='task' ORDER BY rowid", group.id)
+          .map((task) => ({ ...task, done: !!task.done }))
+      }
+      return top
+    }
     const id = selected || groups[0].id
     const info = guard(me.id, id)
     return {
@@ -536,6 +558,28 @@ export function createWorkspace(
       const found = await ai.search(search)
       if (found) return reply(found.value, { model: found.model, sources: found.sources })
     }
+    // A recall receipt belongs only to a seeded, single-user local rehearsal.
+    if (
+      previewRecall &&
+      !files.length &&
+      !page &&
+      !external &&
+      !briefing &&
+      !post.quote &&
+      db.previewRoom?.(person, room)
+    ) {
+      const remembered = previewRecall(db, person, room, priv, question, post.id, {
+        localOnly,
+        excludePublic: personalApp,
+      })
+      return reply(
+        priv && /^remember\b/i.test(question) ? 'Saved to your private memory.' : remembered.local(),
+        {
+          model: 'Local',
+          memory: remembered.trace,
+        },
+      )
+    }
     const input = agentContext({
       db,
       person,
@@ -564,7 +608,7 @@ export function createWorkspace(
         if (page) return page.title + '\n' + page.text.slice(0, 1200)
         const summary = !post.quote && briefing && localBriefing(input, briefing)
         if (summary) return summary
-        const selected = input.evidence.slice(0, 5)
+        const selected = localRecall(input)
         return selected.length
           ? 'Local recap\n' + selected.map((m) => m.by + ' · ' + m.body.slice(0, 250)).join('\n')
           : 'I can help with tasks, decisions and plans. Connect a model for open-ended questions.'

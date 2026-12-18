@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ExternalLink, Download, Reply, Smile, X } from 'lucide-react'
+import { ExternalLink, Download, Reply, Smile, X, Network, ChevronRight } from 'lucide-react'
 import { VoicePlayer } from './VoiceNote'
 import { ReadAnswer } from './VoiceTurns'
 import { FileLabel } from './Attachments'
@@ -112,7 +112,21 @@ export function Thread({ messages: latest, list, pin, request, ...props }) {
   )
 }
 
-function Rows({ messages, cards, room, me, direct, reply, jump, Rich, safeUrl, act, busy, open }) {
+function Rows({
+  memoryPreview,
+  messages,
+  cards,
+  room,
+  me,
+  direct,
+  reply,
+  jump,
+  Rich,
+  safeUrl,
+  act,
+  busy,
+  open,
+}) {
   const people = new Map(room.members.map((member) => [member.id, member]))
   return messages.map((m, i) => {
     const action = direct && m.actionId ? room.actions.find((a) => a.id === m.actionId) : null
@@ -231,6 +245,16 @@ function Rows({ messages, cards, room, me, direct, reply, jump, Rich, safeUrl, a
               <p>
                 <Rich text={m.text} variant={room.avatar} sources={m.sources} />
               </p>
+            )}
+            {memoryPreview && m.bot && m.memory?.sources?.length > 0 && (
+              <button
+                className="memory-receipt"
+                onClick={() => open('memory', { answer: m.id, private: direct })}
+              >
+                <Network />
+                {m.memory.sources.length} {m.memory.sources.length === 1 ? 'source' : 'sources'} · View memory
+                <ChevronRight />
+              </button>
             )}
             {direct && m.bot && m.text && !action && !m.pick && (
               <ReadAnswer text={m.text} variant={room.avatar} />

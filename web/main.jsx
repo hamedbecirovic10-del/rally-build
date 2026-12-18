@@ -23,19 +23,18 @@ import {
   LayoutGrid,
   Link2,
   ListChecks,
-  LoaderCircle,
   LockKeyhole,
   LogOut,
   Menu,
   MessagesSquare,
   Monitor,
-  Moon,
+  Network,
   PanelRight,
   Phone,
   Paperclip,
   Plus,
   Send,
-  Sun,
+  Users,
   Trash2,
   UserPlus,
   X,
@@ -59,21 +58,32 @@ import './styles.css'
 import './groups.css'
 import { ActionCenter, ActionCard, Compose } from './Actions'
 import './actions.css'
+import { Brand, Icon, Modal, ThemeToggle } from './ui'
+import { Meetups } from './meetups'
+import { MobileHome, CreateItem, RoomHeader, QuickActions, PlanFacts } from './mobile'
+import '@fontsource-variable/dm-sans'
+import './mobile.css'
+import './meetups.css'
+
+const MemoryMap = React.lazy(() => import('./memory').then((module) => ({ default: module.MemoryMap })))
 
 const tabID = crypto.randomUUID()
-async function request(path, body) {
+async function request(path, body, previousTag) {
   const res = await fetch('/api/' + path, {
     cache: 'no-store',
+    ...(previousTag && { headers: { 'If-None-Match': previousTag } }),
     ...(body && {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
   })
+  if (previousTag && res.status === 304) return null
   const data = await res.json()
+  if (!body) data.tag = res.headers.get('etag')
   if (!res.ok || data.error)
     throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: res.status })
-  if (['login', 'signup', 'logout'].includes(path) && typeof BroadcastChannel !== 'undefined') {
+  if (['login', 'signup', 'logout', 'preview'].includes(path) && typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel('rally-session')
     channel.postMessage(tabID)
     channel.close()
@@ -132,108 +142,6 @@ function Rich({ text = '', variant, sources }) {
       return part
     })
 }
-function Icon({ label, children, className = '', ...props }) {
-  return (
-    <button className={'icon ' + className} title={label} aria-label={label} type="button" {...props}>
-      {children}
-    </button>
-  )
-}
-function ThemeToggle() {
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme)
-  const dark = theme === 'dark'
-  const next = dark ? 'light' : 'dark'
-
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    const changed = root.dataset.theme !== theme
-    root.dataset.theme = theme
-    document.querySelector('meta[name="color-scheme"]').content = theme
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#121212' : '#ffffff'
-    if (!changed) return
-    // Paint the palette atomically. Button hover fades otherwise briefly
-    // leave dark labels on dark surfaces when the surrounding canvas switches.
-    root.classList.add('changing-theme')
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => root.classList.remove('changing-theme'))
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-      root.classList.remove('changing-theme')
-    }
-  }, [theme, dark])
-
-  useEffect(() => {
-    function sync(event) {
-      if (event.key === 'rally.theme' || event.key === null) {
-        setTheme(event.newValue === 'light' ? 'light' : 'dark')
-      }
-    }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
-
-  function toggle() {
-    setTheme(next)
-    try {
-      localStorage.setItem('rally.theme', next)
-    } catch {
-      // The selected theme still applies for this page when storage is disabled.
-    }
-  }
-
-  return (
-    <Icon
-      className="theme-toggle"
-      data-testid="theme-toggle"
-      label={'Switch to ' + next + ' mode'}
-      onClick={toggle}
-    >
-      {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-    </Icon>
-  )
-}
-
-function Brand() {
-  return (
-    <div className="brand">
-      <Bot size={34} />
-      Rally
-    </div>
-  )
-}
-function Spin() {
-  return <LoaderCircle className="spin" />
-}
-function Modal({ title, close, children }) {
-  const ref = useRef()
-  useEffect(() => {
-    const node = ref.current
-    node.showModal()
-    return () => node.close()
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close()
-      }}
-    >
-      <section>
-        <header>
-          <h2>{title}</h2>
-          <Icon label="Close" onClick={close}>
-            <X />
-          </Icon>
-        </header>
-        {children}
-      </section>
-    </dialog>
-  )
-}
-
 function Source({ msg, jump }) {
   if (!msg) return null
   return (
@@ -245,7 +153,7 @@ function Source({ msg, jump }) {
     </button>
   )
 }
-function Plan({ plan, act, jump, busy, focusAction }) {
+function Plan({ plan, act, jump, busy, focusAction, mobile }) {
   const p = plan,
     pending = p.status === 'pending',
     meeting = p.kind === 'meeting'
@@ -269,12 +177,16 @@ function Plan({ plan, act, jump, busy, focusAction }) {
         </small>
       </div>
       <h2>{p.title || 'Group proposal'}</h2>
-      <div className="metadata">
-        {items.map((item, i) => (
-          <span key={i}>{item}</span>
-        ))}
-        {p.price != null && <strong>€{p.price} / person</strong>}
-      </div>
+      {mobile ? (
+        <PlanFacts plan={p} />
+      ) : (
+        <div className="metadata">
+          {items.map((item, i) => (
+            <span key={i}>{item}</span>
+          ))}
+          {p.price != null && <strong>€{p.price} / person</strong>}
+        </div>
+      )}
       <div className="verification">
         {meeting ? (
           <>
@@ -395,10 +307,21 @@ function Plan({ plan, act, jump, busy, focusAction }) {
           </button>
         </div>
       )}
+      {mobile && (p.status === 'stale' || p.status === 'declined' || p.status === 'conflict') && (
+        <button
+          className="primary full replan"
+          disabled={busy}
+          onClick={() => act('send', { text: '@Rally replan', private: false, nonce: crypto.randomUUID() })}
+        >
+          <CalendarDays /> Ask Rally to replan
+        </button>
+      )}
       {p.sample && <small>Simulation only. No booking or invite will be sent.</small>}
     </article>
   )
 }
+
+const blankDraft = { text: '', tagged: false, replyTo: null, files: [] }
 
 function Chat({
   room: r,
@@ -416,13 +339,20 @@ function Chat({
   callOpen,
   closeCall,
   drafts,
+  setDrafts,
+  mobile,
+  memoryPreview,
 }) {
-  const saved = direct ? null : drafts.current
-  const [replyTo, setReplyTo] = useState(saved?.replyTo || null)
+  const { text, tagged, replyTo, files } = drafts[direct]
+  function updateDraft(patch) {
+    setDrafts((current) => ({
+      ...current,
+      [direct]: { ...current[direct], ...patch },
+    }))
+  }
+  const setText = (text) => updateDraft({ text })
   const [recording, setRecording] = useState(false)
-  const [tagged, setTagged] = useState(saved?.tagged || false)
-  const [files, setFiles] = useState(saved?.files || []),
-    [fileError, setFileError] = useState(''),
+  const [fileError, setFileError] = useState(''),
     [dragging, setDragging] = useState(false)
   const fileInput = useRef(),
     preparing = useRef(false)
@@ -431,19 +361,25 @@ function Chat({
     const next = [...files, ...incoming]
     const problem = validateFiles(next)
     setFileError(problem || '')
-    if (!problem) setFiles(next)
+    if (!problem) updateDraft({ files: next })
   }
-  const [text, setText] = useState(saved?.text || ''),
-    [above, setAbove] = useState(false)
+  const [above, setAbove] = useState(false)
   const list = useRef(),
     composer = useRef(),
-    pin = useRef(true)
-  useLayoutEffect(() => {
-    if (!direct) drafts.current = null
-  }, [direct, drafts])
+    pin = useRef(!mobile || !!(direct ? r.private.length : r.messages.length))
   const messages = direct ? r.private : r.messages,
     last = messages.at(-1),
     p = r.plan
+  const [outside, setOutside] = useState(false)
+  useEffect(() => {
+    const node = list.current.querySelector('#proposal')
+    if (!node || !mobile) return
+    const observer = new IntersectionObserver(([entry]) => setOutside(!entry.isIntersecting), {
+      root: list.current,
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [p?.id, mobile])
   function bottom() {
     if (list.current) {
       list.current.scrollTop = list.current.scrollHeight
@@ -464,12 +400,11 @@ function Chat({
   }, [])
   function edit(str) {
     const tag = !direct && !tagged && /^@rally(?=\s|[?!,.:])\s*/i.exec(str)
-    if (tag) setTagged(true)
-    setText(tag ? str.slice(tag[0].length) : str)
+    if (tag) updateDraft({ tagged: true, text: str.slice(tag[0].length) })
+    else setText(str)
   }
   function draft(str) {
-    if (!direct) setTagged(true)
-    setText(str)
+    updateDraft({ tagged: !direct, text: direct ? str : str.replace(/^@rally\s*/i, '') })
     composer.current?.focus()
   }
   useLayoutEffect(() => {
@@ -502,12 +437,22 @@ function Chat({
       })
       if (result) {
         retry.current = null
-        setText((t) => (t === text ? '' : t))
-        setTagged(false)
-        setReplyTo(null)
-        setFiles([])
+        // A send may complete while the other audience is open. Clear only
+        // the submitted draft and preserve edits made while waiting for Rally.
+        setDrafts((current) => {
+          const latest = current[direct]
+          return {
+            ...current,
+            [direct]: {
+              text: latest.text === text ? '' : latest.text,
+              tagged: latest.tagged !== tagged && latest.tagged,
+              replyTo: latest.replyTo === replyTo ? null : latest.replyTo,
+              files: latest.files === files ? [] : latest.files,
+            },
+          }
+        })
         setFileError('')
-        composer.current?.focus()
+        if (!mobile) composer.current?.focus()
       }
     } catch (e) {
       setFileError(e.message)
@@ -528,7 +473,15 @@ function Chat({
   if (!direct && p)
     place(
       (m) => m.bot && m.planId === p.id,
-      <Plan focusAction={focusAction} key={p.id} plan={p} act={act} jump={jump} busy={busy} />,
+      <Plan
+        mobile={mobile}
+        focusAction={focusAction}
+        key={p.id}
+        plan={p}
+        act={act}
+        jump={jump}
+        busy={busy}
+      />,
     )
   if (!direct && r.consensus)
     place(
@@ -552,7 +505,23 @@ function Chat({
         </div>
       )}
       {callOpen && !direct && <GroupCall room={r} me={data.me} act={act} busy={busy} onClose={closeCall} />}
-      {!direct && p && above && (
+      {((!direct && !!r.meetups?.active) || (direct && !!r.meetups?.matches)) && (
+        <button className="mt-chat" onClick={() => open('meetups')}>
+          {direct ? (
+            <>
+              <LockKeyhole />
+              Private match
+            </>
+          ) : (
+            <>
+              <Users />
+              {r.meetups.active} active {r.meetups.active === 1 ? 'meetup' : 'meetups'}
+            </>
+          )}{' '}
+          <ChevronRight />
+        </button>
+      )}
+      {!direct && p && (mobile ? outside : above) && (
         <button
           className="jump-plan"
           onClick={() => document.getElementById('proposal')?.scrollIntoView({ block: 'center' })}
@@ -610,6 +579,7 @@ function Chat({
           )}
           {cards.get(undefined)}
           <Thread
+            memoryPreview={memoryPreview}
             cards={cards}
             list={list}
             pin={pin}
@@ -625,7 +595,7 @@ function Chat({
             Rich={Rich}
             safeUrl={safeUrl}
             reply={(m) => {
-              setReplyTo(m)
+              updateDraft({ replyTo: m })
               composer.current.focus()
             }}
           />
@@ -707,7 +677,7 @@ function Chat({
               </button>
             </div>
           )}
-          {replyTo && <Quote post={replyTo} cancel={() => setReplyTo(null)} jump={jump} />}
+          {replyTo && <Quote post={replyTo} cancel={() => updateDraft({ replyTo: null })} jump={jump} />}
           <form
             className={'composer' + (dragging ? ' file-drag' : '')}
             onDragOver={(e) => {
@@ -734,7 +704,7 @@ function Chat({
               busy={busy}
               direct={direct}
               remove={(idx) => {
-                setFiles(files.filter((_, i) => idx !== i))
+                updateDraft({ files: files.filter((_, i) => idx !== i) })
                 setFileError('')
               }}
             />
@@ -752,7 +722,7 @@ function Chat({
                 label="Mention Rally"
                 aria-pressed={tagged}
                 onClick={() => {
-                  setTagged(!tagged)
+                  updateDraft({ tagged: !tagged })
                   composer.current.focus()
                 }}
               >
@@ -765,7 +735,7 @@ function Chat({
                 aria-label="Remove Rally mention"
                 type="button"
                 onClick={() => {
-                  setTagged(false)
+                  updateDraft({ tagged: false })
                   composer.current.focus()
                 }}
               >
@@ -774,6 +744,7 @@ function Chat({
             )}
             <textarea
               rows="1"
+              enterKeyHint="send"
               ref={composer}
               value={text}
               onPaste={(e) => {
@@ -794,7 +765,7 @@ function Chat({
                   !e.nativeEvent.isComposing
                 ) {
                   e.preventDefault()
-                  setTagged(false)
+                  updateDraft({ tagged: false })
                 }
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -803,18 +774,18 @@ function Chat({
               }}
             />
             <EmojiButton composer={composer} text={text} setText={setText} />
-            <button
-              type="button"
-              className="icon action-trigger"
-              aria-label="App actions"
-              title="App actions"
-              onClick={() => open('actions')}
+            <Icon
+              className="action-trigger"
+              label={mobile ? 'Chat actions' : 'App actions'}
+              onClick={() => (mobile ? open('quickActions', draft) : open('actions'))}
             >
               <Plus />
-            </button>
-            <Icon label="Open my computer" className="computer-trigger" onClick={() => open('computer')}>
-              <Monitor />
             </Icon>
+            {!mobile && (
+              <Icon label="Open my computer" className="computer-trigger" onClick={() => open('computer')}>
+                <Monitor />
+              </Icon>
+            )}
             <input
               ref={fileInput}
               hidden
@@ -850,7 +821,7 @@ function Chat({
                 me={data.me}
                 direct={direct}
                 offerOpenAI={offerOpenAI}
-                onPrivate={() => startPrivateCall({ text, tagged, files, replyTo })}
+                onPrivate={startPrivateCall}
                 room={r}
                 act={act}
                 composer={composer}
@@ -860,6 +831,7 @@ function Chat({
             )}
             <button
               className="send"
+              onPointerDown={(e) => e.preventDefault()}
               disabled={busy || (!tagged && !text.trim() && !files.length)}
               aria-label="Send message"
             >
@@ -909,6 +881,9 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
             <FlaskConical /> Try a sample <ChevronRight />
           </button>
         )}
+        <button className="rail-apps row" onClick={() => open('meetups')}>
+          <Users /> Meetups <ChevronRight />
+        </button>
         <button className="rail-apps row rail-computer" onClick={() => open('computer')}>
           <Monitor /> My computer <ChevronRight />
         </button>
@@ -1068,6 +1043,13 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
 }
 
 const titles = {
+  quickActions: 'Chat actions',
+  meetups: 'Meetups',
+  memory: 'Memory map',
+  schedule: 'New plan',
+  addTask: 'Add task',
+  rail: 'Group tools',
+  leaveDemo: 'Sign out of the demo?',
   create: 'New group',
   join: 'Join a group',
   invite: 'Invite people',
@@ -1086,7 +1068,20 @@ const titles = {
   image: 'Browser snapshot',
   source: 'Message source',
 }
-function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data, focusAction }) {
+function DialogContent(props) {
+  const {
+    modal,
+    open,
+    close,
+    room: r,
+    busy,
+    act,
+    setDirect,
+    data,
+    focusAction,
+    mobile,
+    memoryPreview,
+  } = props
   const { kind, item } = modal,
     [code, setCode] = useState(''),
     [reusable, setReusable] = useState(false),
@@ -1094,6 +1089,30 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
   const [platform, setPlatform] = useState(kind === 'pair' && typeof item === 'string' ? item : 'telegram'),
     [result, setResult] = useState('')
   const copyRef = useRef()
+  if (kind === 'memory' && memoryPreview)
+    return (
+      <React.Suspense fallback={<p role="status">Opening the sample map…</p>}>
+        <MemoryMap {...props} data={{ ...data, groups: data.groups.filter((g) => g.memoryPreview) }} />
+      </React.Suspense>
+    )
+  if (kind === 'meetups') return <Meetups {...props} />
+  if (kind === 'quickActions') return <QuickActions {...props} draft={item} />
+  if (kind === 'schedule' || kind === 'addTask') return <CreateItem {...props} kind={kind} />
+  if (kind === 'leaveDemo')
+    return (
+      <>
+        <p>
+          You won’t be able to return to these demo groups. You can create an account, sign in, or start a
+          fresh demo.
+        </p>
+        <button className="primary full" disabled={busy} onClick={() => act('logout')}>
+          Sign out
+        </button>
+        <button className="outline full" onClick={close}>
+          Stay in demo
+        </button>
+      </>
+    )
   if (kind === 'profile') return <Profile item={item} data={data} busy={busy} act={act} open={open} />
   if (kind === 'profilePhoto' || kind === 'groupPhoto') {
     const group = kind === 'groupPhoto'
@@ -1146,8 +1165,24 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
           {create ? 'Create group' : 'Join group'}
           <ArrowRight />
         </button>
+        {mobile && create && (
+          <button className="full outline" type="button" onClick={() => open('join')}>
+            <KeyRound /> Join with invite
+          </button>
+        )}
       </form>
     )
+  if ((kind === 'invite' || kind === 'pair') && data.guest && (r.memoryPreview || r.meetups?.sample)) {
+    return (
+      <>
+        <p>These sample conversations stay in your demo. Create a group to invite people or pair a chat.</p>
+        <button className="primary full" onClick={() => open('create')}>
+          <Plus />
+          New group
+        </button>
+      </>
+    )
+  }
   if (kind === 'invite' || kind === 'pair') {
     const invite = kind === 'invite'
     const setupNeeded = !invite && !r[platform]?.configured
@@ -1272,6 +1307,20 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
+            {invite && !props.data.preview && navigator.share && (
+              <button
+                className="primary full"
+                onClick={async () => {
+                  try {
+                    await navigator.share({ title: 'Join ' + r.name + ' on Rally', url: code })
+                  } catch (err) {
+                    if (err.name !== 'AbortError') copyRef.current?.select()
+                  }
+                }}
+              >
+                <Send /> Share invite
+              </button>
+            )}
           </>
         )}
         {invite && r.admin && r.sharedInviteExpiry && (
@@ -1448,10 +1497,24 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
     )
 }
 
-function Workspace({ data, act, switchRoom, busy, error, clearError }) {
+function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goBack }) {
   const r = data.room
-  const [modal, setModal] = useState(joinCode() ? { kind: 'join' } : null),
-    [direct, setDirect] = useState(false)
+  const memoryPreview =
+    data.preview && data.guest && (r ? r.memoryPreview : data.groups.some((g) => g.memoryPreview))
+  const [detail, setDetail] = useState(() => new URLSearchParams(location.search).has('plan'))
+  const planView = mobile && detail && !!r?.plan
+  function showChat() {
+    setDetail(false)
+    if (detail) history.replaceState(history.state, '', roomUrl(r.id))
+  }
+  const [modal, setModal] = useState(() => {
+    const params = new URLSearchParams(location.search)
+    if (joinCode()) return { kind: 'join' }
+    if (memoryPreview && params.has('memory')) return { kind: 'memory' }
+    if (params.has('meetups')) return { kind: 'meetups' }
+    return null
+  })
+  const [direct, setDirect] = useState(!!data.starter?.private)
   const [menu, setMenu] = useState(false),
     [rail, setRail] = useState(() => innerWidth > 1100)
   const [target, setTarget] = useState(null)
@@ -1461,7 +1524,13 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   useEffect(() => {
     if (!callOpen) setCallRoom(null)
   }, [callOpen])
-  const drafts = useRef(null)
+  // The workspace is keyed by account and room. Drafts never leave memory
+  // and switching audiences cannot copy text, attachments or replies.
+  const [drafts, setDrafts] = useState(() => ({
+    true: blankDraft,
+    false: blankDraft,
+    ...(data.starter ? { [data.starter.private]: { ...blankDraft, ...data.starter } } : {}),
+  }))
   useEffect(() => {
     if (pendingCall && direct) setPendingCall(null)
   }, [pendingCall, direct])
@@ -1471,6 +1540,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
         ? { kind: 'compose', item: modal.item }
         : null,
     )
+    if (['meetups', 'memory'].includes(modal?.kind)) {
+      const url = new URL(location.href)
+      url.searchParams.delete(modal.kind)
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+    }
     clearError()
     if (joinCode()) history.replaceState(null, '', location.pathname + location.search)
   }
@@ -1479,6 +1553,23 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     setMenu(false)
     if (innerWidth <= 1100) setRail(false)
     setModal({ kind, item })
+  }
+  function fromMemory(id, privateView, query) {
+    if (!memoryPreview) return
+    const draft = {
+      private: privateView,
+      text: query?.replace(/^@rally\s*/i, '') || '',
+      tagged: !!query && !privateView,
+      actor: data.me.id,
+    }
+    close()
+    if (!r) return switchRoom(id, false, draft)
+    if (r.id !== id) return
+    showChat()
+    setDirect(privateView)
+    const saved = drafts[privateView]
+    if (query && !saved.text && !saved.tagged && !saved.replyTo && !saved.files.length)
+      setDrafts((current) => ({ ...current, [privateView]: { ...blankDraft, ...draft } }))
   }
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1101px)')
@@ -1510,6 +1601,8 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
       open('source', msg)
       return
     }
+    close()
+    showChat()
     setDirect(false)
     setTarget(msg.id)
   }
@@ -1527,6 +1620,12 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   const localWork = busy?.agent && busy.actor === data.me.id && busy.room === r?.id && busy.private === direct
   const working = !!localWork || (!direct && r?.working === true)
   const props = {
+    mobile,
+    memoryPreview,
+    fromMemory,
+    switchRoom,
+    goBack,
+    planView,
     data,
     room: r,
     act,
@@ -1534,17 +1633,21 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     open,
     jump,
     direct,
-    setDirect,
+    setDirect(value) {
+      showChat()
+      setDirect(value)
+    },
     drafts,
+    setDrafts,
     callOpen,
     closeCall: () => setCallRoom(null),
     offerOpenAI: direct && !!r && pendingCall === r.id,
-    startPrivateCall(draft) {
-      drafts.current = draft
+    startPrivateCall() {
       setPendingCall(r.id)
       setDirect(true)
     },
     focusAction(id) {
+      showChat()
       setDirect(true)
       close()
       setTarget('action-' + id)
@@ -1562,140 +1665,177 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   )
   return (
     <main
-      className={'workspace' + (menu ? ' menu-open' : '') + (r && rail ? ' rail-open' : '')}
+      className={
+        mobile ? 'phone' : 'workspace' + (menu ? ' menu-open' : '') + (r && rail ? ' rail-open' : '')
+      }
       data-bot={r?.avatar}
       style={agentPalette(r?.avatar)}
     >
-      <nav className="sidebar">
-        <div className="row spread">
-          <Brand />
-          <Icon className="mobile" label="Close navigation" onClick={() => setMenu(false)}>
-            <X />
-          </Icon>
-        </div>
-        <div className="nav-actions">
-          <button onClick={() => open('create')}>
-            <Plus />
-            New group
-          </button>
-          <button onClick={() => open('join')}>
-            <KeyRound />
-            Join with invite
-          </button>
-        </div>
-        <Groups
-          data={data}
-          working={working && !direct}
-          select={(id) => {
-            setDirect(false)
-            setMenu(false)
-            switchRoom(id)
-          }}
-        />
-        <button onClick={() => open('apps')}>
-          <LayoutGrid />
-          Apps
-        </button>
-        <div className="profile row">
-          <button
-            className="edit-photo"
-            aria-label="Edit profile photo"
-            title="Edit profile photo"
-            onClick={() => open('profilePhoto')}
-          >
-            <Portrait name={data.me.name} size={40} photo={data.me.photo} />
-            <span>
-              <Camera />
-            </span>
-          </button>
-          <button
-            className="profile-link"
-            aria-label="My profile"
-            title="My profile"
-            onClick={() => open('profile', { id: data.me.id })}
-          >
-            <span className="profile-info">
-              <b>{data.me.name}</b>
-              <small>@{data.me.username}</small>
-            </span>
-          </button>
-          <Icon label="Sign out" disabled={!!busy} onClick={() => act('logout')}>
-            <LogOut />
-          </Icon>
-        </div>
-      </nav>
-      {menu && <button className="shade left" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-      <section className="center">
-        <header className="top">
-          <Icon label="Open navigation" className="mobile" onClick={() => setMenu(true)}>
-            <Menu />
-          </Icon>
-          {r ? (
-            <>
-              <button
-                className="heading"
-                title={r.name}
-                aria-label={'Group info for ' + r.name}
-                onClick={() => open('members')}
-              >
-                <RoomIcon room={r} size={42} working={working} />
-                <span className="heading-copy">
-                  <b>
-                    {r.name}
-                    <ChevronDown />
-                  </b>
-                  <small>
-                    {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
-                  </small>
-                </span>
-              </button>
-              <div className={'tabs' + (direct ? ' private' : '')}>
-                <button aria-pressed={!direct} onClick={() => setDirect(false)}>
-                  <MessagesSquare />
-                  Group chat
-                </button>
-                <button aria-pressed={direct} onClick={() => setDirect(true)}>
-                  <LockKeyhole />
-                  Private agent chat
-                  {r.actions.some((a) => ['draft', 'pending'].includes(a.status)) && (
-                    <span className="action-dot" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-              <div className="row tools">
-                {!direct && (
-                  <Icon
-                    label={callOpen ? 'Close group call' : r.call ? 'Join group call' : 'Group call'}
-                    className={'room-phone' + (r.call || callOpen ? ' in-call' : '')}
-                    onClick={() => setCallRoom(callOpen ? null : r.id)}
-                  >
-                    <Phone />
-                  </Icon>
-                )}
-                <ThemeToggle />
-                {data.demo && r.admin && (
-                  <Icon label="Try a sample" onClick={() => open('demo')}>
-                    <FlaskConical />
-                  </Icon>
-                )}
-                <Icon label="Invite people" onClick={() => open('invite')}>
-                  <UserPlus />
-                </Icon>
-                <Icon label="Agent panel" aria-expanded={rail} onClick={() => setRail(!rail)}>
-                  <Bot variant={r.avatar} size={26} mood={working ? 'thinking' : 'idle'} />
-                  <PanelRight />
-                </Icon>
-              </div>
-            </>
-          ) : (
-            <>
-              <span>My workspace</span>
-              <ThemeToggle />
-            </>
+      {!mobile && (
+        <nav className="sidebar">
+          <div className="row spread">
+            <Brand />
+            <Icon className="mobile" label="Close navigation" onClick={() => setMenu(false)}>
+              <X />
+            </Icon>
+          </div>
+          <div className="nav-actions">
+            <button onClick={() => open('create')}>
+              <Plus />
+              New group
+            </button>
+            <button onClick={() => open('join')}>
+              <KeyRound />
+              Join with invite
+            </button>
+          </div>
+          <Groups
+            data={data}
+            working={working && !direct}
+            select={(id) => {
+              setDirect(false)
+              setMenu(false)
+              switchRoom(id)
+            }}
+          />
+          {r && (
+            <button onClick={() => open('meetups')}>
+              <Users /> Meetups{r.meetups?.matches ? ' · Private match' : ''}
+            </button>
           )}
-        </header>
+          <button onClick={() => open('apps')}>
+            <LayoutGrid />
+            Apps
+          </button>
+          <div className="profile row">
+            <button
+              className="edit-photo"
+              aria-label="Edit profile photo"
+              title="Edit profile photo"
+              onClick={() => open('profilePhoto')}
+            >
+              <Portrait name={data.me.name} size={40} photo={data.me.photo} />
+              <span>
+                <Camera />
+              </span>
+            </button>
+            <button
+              className="profile-link"
+              aria-label="My profile"
+              title="My profile"
+              onClick={() => open('profile', { id: data.me.id })}
+            >
+              <span className="profile-info">
+                <b>{data.me.name}</b>
+                <small>@{data.me.username}</small>
+              </span>
+            </button>
+            <Icon label="Sign out" disabled={!!busy} onClick={() => act('logout')}>
+              <LogOut />
+            </Icon>
+          </div>
+        </nav>
+      )}
+      {!mobile && menu && (
+        <button className="shade left" aria-label="Close navigation" onClick={() => setMenu(false)} />
+      )}
+      <section className="center">
+        {mobile ? (
+          r && <RoomHeader {...props} startCall={() => setCallRoom(callOpen ? null : r.id)} />
+        ) : (
+          <header className="top">
+            <Icon label="Open navigation" className="mobile" onClick={() => setMenu(true)}>
+              <Menu />
+            </Icon>
+            {r ? (
+              <>
+                <button
+                  className="heading"
+                  title={r.name}
+                  aria-label={'Group info for ' + r.name}
+                  onClick={() => open('members')}
+                >
+                  <RoomIcon room={r} size={42} working={working} />
+                  <span className="heading-copy">
+                    <b>
+                      {r.name}
+                      <ChevronDown />
+                    </b>
+                    <small>
+                      {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
+                    </small>
+                  </span>
+                </button>
+                <div className={'tabs' + (direct ? ' private' : '')}>
+                  <button aria-pressed={!direct} onClick={() => setDirect(false)}>
+                    <MessagesSquare />
+                    Group chat
+                  </button>
+                  <button aria-pressed={direct} onClick={() => setDirect(true)}>
+                    <LockKeyhole />
+                    Private agent chat
+                    {r.actions.some((a) => ['draft', 'pending'].includes(a.status)) && (
+                      <span className="action-dot" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                <div className="row tools">
+                  {!direct && (
+                    <Icon
+                      label={callOpen ? 'Close group call' : r.call ? 'Join group call' : 'Group call'}
+                      className={'room-phone' + (r.call || callOpen ? ' in-call' : '')}
+                      onClick={() => setCallRoom(callOpen ? null : r.id)}
+                    >
+                      <Phone />
+                    </Icon>
+                  )}
+                  <ThemeToggle />
+                  {data.demo && r.admin && (
+                    <Icon label="Try a sample" onClick={() => open('demo')}>
+                      <FlaskConical />
+                    </Icon>
+                  )}
+                  <Icon label="Invite people" onClick={() => open('invite')}>
+                    <UserPlus />
+                  </Icon>
+                  <Icon label="Agent panel" aria-expanded={rail} onClick={() => setRail(!rail)}>
+                    <Bot variant={r.avatar} size={26} mood={working ? 'thinking' : 'idle'} />
+                    <PanelRight />
+                  </Icon>
+                </div>
+              </>
+            ) : (
+              <>
+                <span>My workspace</span>
+                <ThemeToggle />
+              </>
+            )}
+          </header>
+        )}
         {!modal && errorNode}
-        {r ? (
+        {!r && mobile ? (
+          <MobileHome {...props} />
+        ) : planView ? (
+          <div className="plan-page">
+            <h1>Group plan</h1>
+            <Plan {...props} key={r.plan.id} plan={r.plan} />
+            <button className="outline full" onClick={() => open('meetups')}>
+              <Users /> Meetups
+            </button>
+            <button className="outline full" onClick={showChat}>
+              <MessagesSquare /> Open group chat
+            </button>
+            <button
+              className="outline full"
+              onClick={() => {
+                showChat()
+                setDirect(true)
+              }}
+            >
+              <LockKeyhole /> Set a private preference
+            </button>
+          </div>
+        ) : r ? (
           <Chat {...props} key={r.id + String(direct)} />
         ) : (
           <div className="welcome no-room">
@@ -1723,42 +1863,80 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
           </div>
         )}
       </section>
-      {r && rail && (
+      {!mobile && r && rail && (
         <>
           <button className="shade right" aria-label="Hide agent panel" onClick={() => setRail(false)} />
           <Rail key={r.id} {...props} close={() => setRail(false)} />
         </>
       )}
       {modal && (
-        <Modal key={modal.kind} title={titles[modal.kind]} close={close}>
+        <Modal key={modal.kind} title={titles[modal.kind]} close={close} plain={modal.kind === 'rail'}>
           {errorNode}
-          <DialogContent {...props} modal={modal} />
+          {modal.kind === 'rail' ? <Rail {...props} /> : <DialogContent {...props} modal={modal} />}
         </Modal>
       )}
     </main>
   )
 }
 
+const phoneScreen = matchMedia('(max-width: 870px), (pointer:coarse) and (max-height: 540px)')
 function App() {
   const [data, setData] = useState(null),
     [busy, setBusy] = useState(null),
     [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
+  const [small, setSmall] = useState(phoneScreen.matches)
+  const mobile = small || !!data?.preview
+  const initial = useRef(true)
+  const latest = useRef(null)
   const current = useRef(new URLSearchParams(location.search).get('room') || ''),
     seq = useRef(0),
     session = useRef(''),
     writing = useRef(false),
     reading = useRef(false)
-  async function refresh(next = current.current) {
+  async function refresh(next = current.current, starter) {
     const ticket = ++seq.current
     reading.current = true
     try {
-      const payload = await request('state' + (next ? '?room=' + encodeURIComponent(next) : ''))
+      const path =
+        'state' + (next ? '?room=' + encodeURIComponent(next) : phoneScreen.matches ? '?overview=1' : '')
+      let payload = await request(path, undefined, latest.current?.path === path && latest.current.tag)
       if (ticket !== seq.current) return
+      if (!payload) {
+        setOffline(false)
+        return
+      }
+      const params = new URLSearchParams(location.search)
+      if (
+        initial.current &&
+        payload.preview &&
+        !payload.me &&
+        !joinCode() &&
+        !next &&
+        !['account', 'start', 'login'].some((key) => params.has(key))
+      ) {
+        initial.current = false
+        try {
+          await request('preview', {})
+          payload = await request(path)
+        } catch {
+          // Local preview may be unavailable. Keep the real sign-in flow usable.
+        }
+      }
+      initial.current = false
+      if (ticket !== seq.current) return
+      latest.current = { path, tag: payload.tag }
       if (session.current !== payload.me?.id) setError('')
       session.current = payload.me?.id
       current.current = payload.room?.id || ''
       if (current.current !== next) history.replaceState(null, '', roomUrl(current.current) + location.hash)
+      if (
+        starter &&
+        next === payload.room?.id &&
+        starter.actor === payload.me?.id &&
+        payload.room.memoryPreview
+      )
+        payload.starter = starter
       setData(payload)
       setOffline(false)
     } catch (err) {
@@ -1766,6 +1944,7 @@ function App() {
       if ([401, 403].includes(err.status) && next) {
         session.current = ''
         current.current = ''
+        latest.current = null
         setData(null)
         history.replaceState(null, '', location.pathname)
         return refresh('')
@@ -1787,7 +1966,14 @@ function App() {
     const timer = setInterval(() => {
       if (session.current !== undefined && !document.hidden && !reading.current) refresh()
     }, 1500)
-    const pop = () => refresh(new URLSearchParams(location.search).get('room') || '')
+    const pop = () => {
+      current.current = new URLSearchParams(location.search).get('room') || ''
+      refresh()
+    }
+    const resize = () => {
+      setSmall(phoneScreen.matches)
+      if (!current.current) refresh()
+    }
     const visible = () => {
       if (!document.hidden) refresh()
     }
@@ -1799,22 +1985,46 @@ function App() {
         // attempting to restore any room from the new session.
         session.current = ''
         current.current = ''
+        latest.current = null
         setData(null)
         setBusy(null)
         setError('')
         history.replaceState(null, '', location.pathname)
         void refresh('')
       }
+    phoneScreen.addEventListener('change', resize)
     window.addEventListener('popstate', pop)
     document.addEventListener('visibilitychange', visible)
     return () => {
       clearInterval(timer)
       channel?.close()
+      phoneScreen.removeEventListener('change', resize)
       window.removeEventListener('popstate', pop)
       document.removeEventListener('visibilitychange', visible)
     }
   }, [])
-  async function act(action, fields = {}, silent = false) {
+  // iOS positions the keyboard over the layout viewport. Keep the composer
+  // and dialog actions within the visible area without interfering with zoom.
+  useLayoutEffect(() => {
+    const view = window.visualViewport
+    if (!view || !mobile) return
+    const root = document.documentElement
+    const fit = () => {
+      if (view.scale !== 1) return
+      root.style.setProperty('--visible-height', view.height + 'px')
+      root.style.setProperty('--visible-top', view.offsetTop + 'px')
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => {
+      view.removeEventListener('resize', fit)
+      view.removeEventListener('scroll', fit)
+      root.style.removeProperty('--visible-height')
+      root.style.removeProperty('--visible-top')
+    }
+  }, [mobile])
+  async function act(action, fields = {}, silent = false, id = data.room?.id) {
     const sprint = action === 'startSprint'
     if (sprint && (!data.demo || data.groups.length || current.current)) return
     if (!silent && writing.current) return
@@ -1822,23 +2032,23 @@ function App() {
       writing.current = true
       setBusy({
         actor: data.me.id,
-        room: data.room?.id,
+        room: id,
         private: !!fields.private,
         agent: action === 'send' && (fields.private || /(?:^|\s)@rally(?=[\s,.!?:]|$)/i.test(fields.text)),
       })
       setError('')
     }
-    const uid = data.me.id,
-      id = data.room?.id
+    const uid = data.me.id
     try {
       const result = sprint
         ? await request('create', { name: 'Sample sprint', actor: uid })
         : await request(action, { ...fields, actor: uid, room: id })
       if (uid !== session.current) return
       if (action === 'logout') {
+        latest.current = null
         current.current = ''
-        history.replaceState(null, '', location.pathname)
-        setData({ me: null })
+        history.replaceState(null, '', data.preview ? '?account=1' : location.pathname)
+        setData({ me: null, preview: data.preview })
       }
       if (sprint || action === 'create' || action === 'join') {
         if (!result.room) throw new Error('Could not open the group.')
@@ -1867,11 +2077,17 @@ function App() {
       }
     }
   }
-  function switchRoom(id) {
+  function switchRoom(id, plan = false, starter) {
     if (id === current.current) return
-    history.pushState(null, '', roomUrl(id))
+    history.pushState({ fromHome: mobile && !data.room }, '', roomUrl(id) + (plan ? '&plan=1' : ''))
     current.current = id
-    refresh(id)
+    refresh(id, starter)
+  }
+  function goBack() {
+    if (history.state?.fromHome) return history.back()
+    history.replaceState(null, '', location.pathname)
+    current.current = ''
+    refresh()
   }
   return (
     <>
@@ -1885,9 +2101,17 @@ function App() {
           <Bot size={64} mood="thinking" />
         </div>
       ) : !data.me ? (
-        <Auth request={request} theme={<ThemeToggle />} joinCode={joinCode} onSuccess={() => refresh()} />
+        <Auth
+          preview={data.preview}
+          request={request}
+          theme={<ThemeToggle />}
+          joinCode={joinCode}
+          onSuccess={() => refresh()}
+        />
       ) : (
         <Workspace
+          mobile={mobile}
+          goBack={goBack}
           key={data.me.id + '-' + data.room?.id}
           data={data}
           busy={busy}

@@ -4,6 +4,7 @@ import {
   scrypt,
   timingSafeEqual,
   createHash,
+  createHmac,
   createCipheriv,
   createDecipheriv,
 } from 'node:crypto'
@@ -95,8 +96,20 @@ export const ledgerSchema = `
       CREATE TABLE IF NOT EXISTS photos(scope TEXT, subject TEXT, version TEXT, bytes BLOB NOT NULL, PRIMARY KEY(scope,subject));
       CREATE TABLE IF NOT EXISTS uploads(room TEXT, id TEXT PRIMARY KEY, bytes BLOB);
       CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, room TEXT, kind TEXT, text TEXT, done INTEGER, source TEXT);
+      CREATE INDEX IF NOT EXISTS artifact_source ON artifacts(room,json_extract(source,'$.id'));
+      CREATE TABLE IF NOT EXISTS memory_cursor(room TEXT, recipient TEXT, through INTEGER, PRIMARY KEY(room,recipient));
+      CREATE TABLE IF NOT EXISTS memory_cards(
+        seq INTEGER PRIMARY KEY, room TEXT NOT NULL, recipient TEXT NOT NULL, at INTEGER, priority INTEGER, chars INTEGER, body TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS recent_cards ON memory_cards(room,recipient,at DESC,seq DESC);
+      CREATE INDEX IF NOT EXISTS important_cards ON memory_cards(room,recipient,priority DESC,at DESC,seq DESC);
+      CREATE TABLE IF NOT EXISTS memory_terms(
+        room TEXT, recipient TEXT, term TEXT, seq INTEGER, PRIMARY KEY(room,recipient,term,seq)
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, room TEXT, revision INTEGER, detail TEXT);
       CREATE TABLE IF NOT EXISTS ballots(proposal TEXT, person TEXT, yes INTEGER, PRIMARY KEY(proposal,person));
+      CREATE TABLE IF NOT EXISTS meetups(room TEXT PRIMARY KEY, version TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS meetup_revisions(room TEXT, person TEXT, version TEXT NOT NULL, PRIMARY KEY(room,person));
       CREATE TABLE IF NOT EXISTS logbook(room TEXT, at INTEGER, title TEXT, detail TEXT, image TEXT);
 `
 
@@ -111,6 +124,11 @@ export class LedgerCore {
   upload(room, id) {
     const row = this.one('SELECT bytes FROM uploads WHERE room=? AND id=?', room, id)
     if (row) return Buffer.from(row.bytes)
+  }
+  memoryTerm(room, recipient, term) {
+    return createHmac('sha256', this.#key)
+      .update(JSON.stringify(['memory', room, recipient, term]))
+      .digest('base64url')
   }
   // Authenticate the recipient and room alongside each encrypted record.
   seal(audience, data) {
@@ -288,6 +306,27 @@ export class LedgerCore {
     check(found && (!admin || found.creator === person))
     return found
   }
+  invalidateMeetups(room, person) {
+    const updated = this.run('UPDATE meetups SET version=? WHERE room=?', uid(), room)
+    if (person && updated.changes)
+      this.run('INSERT OR REPLACE INTO meetup_revisions VALUES(?,?,?)', room, person, uid())
+  }
+  // The matcher only needs names and scheduling inputs. Fetch the roster in
+  // one read, keeping decrypted limits and per-person versions server-side.
+  meetupMembers(room) {
+    return this.rows(
+      `SELECT p.id,p.name,r.limits,v.version FROM roster r
+       JOIN people p ON p.id=r.person
+       LEFT JOIN meetup_revisions v ON v.room=r.room AND v.person=r.person
+       WHERE r.room=? ORDER BY r.rowid`,
+      room,
+    ).map(({ id, name, limits, version }) => ({
+      id,
+      name,
+      version,
+      limits: limits ? this.open(JSON.stringify(['limits', id, room]), limits) : {},
+    }))
+  }
   bump(room) {
     this.run('UPDATE rooms SET revision=revision+1 WHERE id=?', room)
   }
@@ -367,8 +406,10 @@ export class LedgerCore {
   join(person, code) {
     return this.transaction(() => {
       const room = this.claim(code, 'member')
-      if (this.run('INSERT OR IGNORE INTO roster(room,person) VALUES(?,?)', room, person).changes)
+      if (this.run('INSERT OR IGNORE INTO roster(room,person) VALUES(?,?)', room, person).changes) {
         this.bump(room)
+        this.invalidateMeetups(room)
+      }
       return room
     })
   }
@@ -407,14 +448,19 @@ export class LedgerCore {
     check(['limits', 'share'].includes(field))
     const label = JSON.stringify([field, person, room])
     if (write.length) {
-      this.run(
-        'UPDATE roster SET ' + field + '=? WHERE person=? AND room=?',
-        write[0] ? this.seal(label, write[0]) : null,
-        person,
-        room,
-      )
-      if (field === 'limits') this.bump(room)
-      return
+      const save = () => {
+        this.run(
+          'UPDATE roster SET ' + field + '=? WHERE person=? AND room=?',
+          write[0] ? this.seal(label, write[0]) : null,
+          person,
+          room,
+        )
+        if (field === 'limits') {
+          this.bump(room)
+          this.invalidateMeetups(room, person)
+        }
+      }
+      return field === 'limits' ? this.transaction(save) : save()
     }
     const value = this.one(
       'SELECT ' + field + ' AS data FROM roster WHERE person=? AND room=?',

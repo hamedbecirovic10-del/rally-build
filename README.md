@@ -17,7 +17,7 @@ npm ci
 npm run judge
 ```
 
-[This rehearsal](test/judge-check.mjs) starts the real HTTP service on loopback with temporary SQLite storage. Three independent sessions turn chat into tasks, vote, approve a rehearsal time and change it privately. It fails if the old approvals survive, a private reason appears in the shared response, an untagged message gets an answer or another room becomes accessible. It uses synthetic inputs and deterministic local responses. It deletes its temporary database on exit.
+[This rehearsal](test/judge-check.mjs) starts the real HTTP service on loopback with temporary SQLite storage. Three independent sessions match two people for coffee, turn chat into tasks, vote, approve a rehearsal time and change it privately. It fails if the old approvals survive, a private reason appears in the shared response, an untagged message gets an answer or another room becomes accessible. It uses synthetic inputs and deterministic local responses. It deletes its temporary database on exit.
 
 ![A team preparing a launch in Rally with a shared checklist, a decision and a time proposal](docs/meeting.png)
 
@@ -92,6 +92,44 @@ Each action requires a separate private approval. The six supported submissions 
 
 ![A private email preview in demo mode](docs/approval.png)
 
+## Rally on a phone
+
+The same web app opens a [mobile home screen](docs/mobile-home.png) on small screens. In **Chats**, tap a group to open it. Tap **+** beside the message field to start a plan, add a task, or save a decision. Tap the robot in the header for group memory, activity, chat pairing, and apps. **Plans** collects the current proposal from each group. **Tasks** lets you check off shared tasks across groups. Open **Settings** to change your photo, switch themes, or join with an invite.
+
+For an isolated preview on your computer, stop the regular local process and run `RALLY_DEMO=1 RALLY_MOBILE_PREVIEW=1 npm start`. Leave `RALLY_PUBLIC_ORIGIN` unset. Open the root URL to get a separate demo account per browser session, with five sample groups and a phone layout even on a laptop. To try the approval flow, tap **View plan → Set a private preference**, send `My max is €16`, then tap **Group chat → Ask Rally to replan**. Open **Settings → Sign out** to return to account setup. Signing out ends access to the demo account. The synthetic data stays in a separate database under `.rally-data/preview/`. Use sample information only.
+
+Preview mode disables live providers, bots, and external page reads. For regular accounts and connected services, leave the preview setting off. On a phone, use a trusted HTTPS origin. A browser that supports **Add to Home Screen** can launch Rally in its own window. The server and network connection are still required.
+
+## Memory map in the local preview
+
+The map is a diagnostic for synthetic examples. It is unavailable on the hosted site and in regular groups. On the local preview server, open **Memory map** from the connected dots in Chats, the **+** menu inside a chat, or the desktop sidebar. You can also load `/?memory=1`. Tap a topic circle to filter the list. Tap a dot or a list entry to read the original message. Drag the graph, pinch to zoom, or use the controls in the corner.
+
+1. In phone preview mode, open **Summer trip**. In an older demo session, choose **Add a sample trip with 44 notes** to try this in a separate group.
+2. Tap **Where do we meet for the ferry?**. The map shows the excerpts Rally would use and how much chat history they occupy. The decision near the start of the chat gives the meeting point under the blue clock at Pier 7 at 08:15.
+3. Choose **Draft in group**. Review the question and send it. Tap **View memory** under the reply to inspect the specific sources, then try `@Rally What time again?`.
+4. In your private agent chat, try `Remember I’m bringing a spare camera.` Check **Mine**, then **Group**. The private note stays out of the group map.
+
+Rally detects shared topics automatically. You can also use `#ferry` or `[[North Pier]]` to connect messages. Search spans the indexed history, including notes too old for the current chat window. Each overview page shows up to 48 notes.
+
+[See the graph](docs/memory-map.png) · [See the sources for a reply](docs/memory-sources.png) · [Read about retrieval, privacy and the benchmark](MEMORY.md)
+
+## Meetups
+
+Open **Meetups** from Chats, Plans, a conversation’s **+** menu, or the desktop sidebar. You can also load `/?meetups=1`. Each group can run several meetups alongside its regular chat proposal. Invite friends to your group first. Everyone uses their own account and sees updates while Rally is open.
+
+In the private phone preview, choose **Try with sample friends** to create **The regulars**. Four fictional members supply simulated replies there. Your own choices use the same server and storage as a regular group. No one outside Rally receives anything.
+
+- **I’m in if…** Pick a shared activity, a time window and optionally a second stop. Each person privately gives their arrival, departure and spending limit, or passes. Rally checks the group’s saved private limits and proposes the earliest slot that fits everyone. Leave at least five minutes before the extra stop. Everyone approves the shared activity and chooses individually whether to stay. In the demo, try Mia’s birthday with €0, then change your arrival to 19:45. Arriving at 19:35 with €20 lets you join both parts.
+- **Quiet Invites** Pick a friend, activity, date and window. Only reciprocal choices for the same activity and date with at least 30 minutes in common show a time to both people. Both accept to confirm. Replacing or withdrawing an invite clears the match. In the demo, try coffee with Mia tomorrow from 15:00 to 17:00.
+- **Take Turns Traveling** Suggest meeting spots and enter your private one-way estimates in minutes. After outings, log actual one-way travel. For each candidate, Rally adds its estimate to each person’s last three logged trips, minimizes the highest total, then breaks ties by combined time. It compares the same people across every spot and needs two or more people with complete estimates. Select **Plan here** to use the suggestion. In the demo, log a 120-minute trip to see the pick change.
+- **Minimum Turnout** Set a time and minimum number of participants. Each person counts once. Try **Count me in** on Game night to supply the third yes. Withdrawing below the minimum reopens the plan.
+
+Meetups use the displayed server time zone, whole euros and user-entered information. Check calendar availability, travel, prices and opening hours yourself. No booking or calendar invitation is sent. Joining a group or changing a saved private limit resets that group’s meetup votes. Editing an outing reply resets the votes for that outing. A Quiet Invite needs fresh approval when either person changes a private limit. Other members’ changes leave the pair’s approvals intact. Regular meeting and dinner proposals keep their original unanimous approval rule.
+
+Meetup records are encrypted by the server. The server computes matches and suggestions. Group members see meetup details, applicable counts and suggested spots. They cannot read someone else’s private replies, travel logs or unmatched interests through the group view. In a small group they may still infer details from the outcomes. Closing a meetup removes it, and quiet invites disappear after their window closes. Expired invites are pruned on the next meetup update.
+
+[See the Meetups screen](docs/meetups.png)
+
 ## A 90-second walkthrough
 
 [Download the 80-second screen recording](docs/walkthrough.mp4) · [See the mobile view](docs/phone.png)
@@ -135,7 +173,7 @@ Each group has one continuous conversation. Scroll up to load older messages, th
 
 ## What the agent can recall
 
-Ask `@Rally Who agreed to test the projector?` or reply to a past message and ask what changed. For each question, Rally looks up recent and older sources in the room. It follows replies, task and decision sources, repeated links, hashtags and references such as `[[Launch]]`. It ranks those sources and removes duplicates. These temporary notes are for the agent only. They are discarded after the request and do not create another copy of the conversation.
+Ask `@Rally Who agreed to test the projector?` or reply to a past message and ask what changed. For each question, Rally looks up recent and older sources in the room. It follows replies, task and decision sources, repeated links, hashtags and references such as `[[Launch]]`. It ranks those sources and removes duplicates. The server uses a scoped [search index](MEMORY.md) to find candidates and checks them against the original records before including them. The agent’s working context is assembled for each turn. The diagnostic graph is restricted to seeded examples in the local preview.
 
 A group answer uses shared sources. A private question can also use your own conversation in that room. Configured models can receive ordinary private questions and selected history. Recognized private limits, consent instructions, personal app results and action cards stay out of that history. Planning applies private limits in code. A changed proposal may still let someone infer that a constraint changed, especially in small groups.
 
@@ -187,12 +225,17 @@ npm run consensus
 npm run computer
 npm run approvals
 npm run rehearse
+npm run mobile
+npm run meetups
+npm run memory
 npm run check:secrets
 ```
 
 Run browser checks after the web build. They start temporary local servers with separate databases. The landing check exercises the five bot buttons, keyboard controls, simulated examples and mobile signup link while blocking writes. The auth check covers registration without a code, private group access and returning users in the desktop and phone layouts. Onboarding checks registration, invitations, theme persistence and private consent. Messaging exercises photo uploads, replies, app discovery, chat pairing instructions and a simulated provider authorization flow. The computer check uses local Chrome, the sample page and a simulated terminal. The approvals suite tests multiple accounts, a simulated calendar save, changing mailboxes and a mocked send. Rehearsal runs the walkthrough using two browser contexts. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
 
 The profile and history checks cover public profile fields, long timelines and private audience switches. The voice checks use synthetic microphones, local WebSockets and controlled provider responses. They cover caller-only captions, name detection, private previews and recorded playback. Use `npm run voice-notes -- --long` to exercise the full one-minute limit. The file check covers uploads, authenticated downloads and citations. The secret check scans reachable Git objects, the index, nonignored working files and the public build without printing matched values. Tests exercise real local storage, HTTP and Chrome. Chat networks, model responses and app APIs use controlled test fixtures. Verify live account permissions separately.
+
+The memory check covers touch and zoom, the original message behind a graph node, question previews, group and private drafts, post-reply sources, and the sample trip flow for older demo sessions.
 
 To replay quickly, create a new group. To reset **all local accounts and rooms**, disconnect any connected apps first, then run these commands in a second terminal.
 

@@ -89,7 +89,7 @@ async function authenticate(name, mobile) {
   const account = (await state(page)).me
   assert.equal(account.email, email)
   assert.equal(account.name, name)
-  if (mobile) await button(page, 'Open navigation').tap()
+  if (mobile) await button(page, 'Settings').tap()
   await button(page, 'Sign out').click()
   await button(page, 'Start now').waitFor()
   assert.ok(!(await state(page)).me)

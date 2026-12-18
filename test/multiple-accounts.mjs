@@ -314,6 +314,7 @@ try {
   // A second browser sees the same owner's saved default and label.
   await api(phone, 'login', identity)
   await phone.goto(url)
+  await phone.getByRole('button', { name: /Design studio/ }).tap()
   await button(phone, 'Switch to light mode').click()
   await openAccounts(phone, true)
   await row(phone, 'mail_studio').getByText('Studio inbox', { exact: true }).waitFor()

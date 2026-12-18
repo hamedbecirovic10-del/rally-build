@@ -1,3 +1,4 @@
+import { meetups } from './meetups.mjs'
 import { check, line, hash } from './ledger-core.mjs'
 const bool = (value) => {
   check(typeof value === 'boolean', 'Choose yes or no.', 400)
@@ -29,6 +30,8 @@ export function commands(db, rooms, computer) {
     const room = line(body.room, 60)
     db.require(id, room)
     switch (action) {
+      case 'meetups':
+        return meetups(db, room, id, body)
       case 'history': {
         const messages = db.stream(id, room, bool(body.private), 61, line(body.before, 60))
         return { messages: messages.slice(-60), more: messages.length > 60 }

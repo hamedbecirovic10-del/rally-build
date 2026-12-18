@@ -6,7 +6,10 @@ import { WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { Ledger, check, line } from './ledger.mjs'
+import { Ledger, check, line, hash } from './ledger.mjs'
+import { PreviewLedger, startPreview, tripMemory } from './preview.mjs'
+import { sampleMeetups } from './meetups.mjs'
+import { memoryView, recall } from './memory.mjs'
 import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
 import { createLogos } from './logos.mjs'
@@ -20,6 +23,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
 }
 async function jsonInput(req, limit = 40000) {
   check(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON required.', 415)
@@ -48,12 +52,17 @@ export function application({
   appTransport,
   logoTransport = env.COMPOSIO_API_KEY && !appTransport ? fetch : null,
 }) {
-  const db = new Ledger(directory)
+  const external = env.RALLY_PUBLIC_ORIGIN
+  const preview = !external && env.RALLY_MOBILE_PREVIEW === '1' && env.RALLY_DEMO !== '0'
+  if (preview) {
+    env = { RALLY_CHROME_PATH: env.RALLY_CHROME_PATH }
+    logoTransport = null
+  }
+  const db = preview ? new PreviewLedger(directory) : new Ledger(directory)
   const computers = localComputers(env)
-  const rooms = workspace(db, env, provider, appTransport, computers.handle)
+  const rooms = workspace(db, env, provider, appTransport, computers.handle, preview ? recall : undefined)
   const logo = createLogos(logoTransport, rooms.apps.known)
   const feeds = createChannels(rooms.bridge, env, transport)
-  const external = env.RALLY_PUBLIC_ORIGIN
   if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
     throw Error('Use an HTTPS origin without a trailing slash.')
   const attempts = new Map()
@@ -93,7 +102,20 @@ export function application({
       const cookie = req.headers.cookie?.match(/(?:^|;\s*)room_session=([\w-]+)/)?.[1] || ''
       const me = db.who(cookie)
       if (req.method === 'GET') {
-        if (pathname === '/api/state') return respond(rooms.state(me, searchParams.get('room')))
+        if (pathname === '/api/state') {
+          const overview = preview || searchParams.get('overview') === '1'
+          const state = rooms.state(me, searchParams.get('room'), overview)
+          if (preview) {
+            state.preview = true
+            state.guest = !!me && db.previewGuest(me.id)
+          }
+          // Session and membership checks always precede the conditional response.
+          const json = JSON.stringify(state)
+          const tag = '"' + hash(json) + '"'
+          res.setHeader('ETag', tag)
+          if (req.headers['if-none-match'] === tag) return res.writeHead(304).end()
+          return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(json)
+        }
         if (pathname === '/api/logo') {
           check(me, 'Sign in.', 401)
           const png = await logo(searchParams.get('slug'))
@@ -160,7 +182,9 @@ export function application({
               ? 100000
               : 40000,
       )
-      if (['signup', 'login', 'pair', 'invite', 'join'].includes(action)) {
+      if (
+        ['signup', 'login', 'pair', 'invite', 'join', 'preview', 'meetupDemo', 'memoryDemo'].includes(action)
+      ) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)
         check(attempts.get(key) <= 40, 'Please retry in a minute.', 429)
@@ -174,6 +198,12 @@ export function application({
             (value ? 604800 : 0) +
             (origin === external ? '; Secure' : ''),
         )
+      if (action === 'preview') {
+        check(preview, 'Preview unavailable.', 404)
+        check(!me, 'Already signed in.', 409)
+        session(await startPreview(db, rooms))
+        return respond({})
+      }
       if (action === 'signup' || action === 'login') {
         const token = await db.authenticate(body, action === 'signup')
         rooms.calls.revoke(cookie)
@@ -183,6 +213,21 @@ export function application({
       }
       check(me, 'Please sign in first.', 401)
       check(body.actor === me.id, 'Your account changed. Please refresh.', 409)
+      check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+      if (action === 'memoryDemo' || action === 'meetupDemo') {
+        check(preview && db.previewGuest(me.id), 'Samples require a local preview account.')
+        if (action === 'memoryDemo')
+          return respond({ room: db.seed(me.id, tripMemory(db, me.id, 'Island weekend')) })
+        const sample = sampleMeetups(db, me.id)
+        db.seed(me.id, sample.room, false)
+        return respond(sample)
+      }
+      if (action === 'memory') {
+        const room = line(body.room, 60)
+        check(preview && db.previewRoom(me.id, room), 'Preview unavailable.', 404)
+        db.require(me.id, room)
+        return respond(memoryView(db, me.id, room, body))
+      }
       if (action === 'profile') {
         check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
         const key = 'profile:' + me.id

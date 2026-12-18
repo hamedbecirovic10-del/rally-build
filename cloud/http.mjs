@@ -79,6 +79,7 @@ function registration(db, value) {
     const room = db.claim(access, 'member')
     db.run('INSERT INTO roster(room,person) VALUES(?,?)', room, id)
     db.bump(room)
+    db.invalidateMeetups(room)
   }
 }
 
@@ -112,8 +113,17 @@ export function hostedApi({ db, rooms, computer, env }) {
       const action = pathname.slice(5)
       const person = cookie ? db.who(cookie) : null
       if (request.method === 'GET') {
-        if (action === 'state')
-          return json({ ...rooms.state(person, searchParams.get('room')), inviteOnly: false })
+        if (action === 'state') {
+          const state = rooms.state(person, searchParams.get('room'), searchParams.get('overview') === '1')
+          // Revalidate the session and membership before evaluating the client's in-memory snapshot.
+          const body = JSON.stringify({ ...state, inviteOnly: false })
+          const etag = '"' + hash(body) + '"'
+          if (request.headers.get('if-none-match') === etag)
+            return new Response(null, { status: 304, headers: { ...headers, etag } })
+          return new Response(body, {
+            headers: { ...headers, etag, 'content-type': 'application/json; charset=utf-8' },
+          })
+        }
         check(person, 'Please sign in first.', 401)
         if (action === 'photo')
           return new Response(db.photo(person.id, searchParams), {

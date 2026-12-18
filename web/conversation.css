@@ -1,4 +1,4 @@
-.workspace mark.rally-mention {
+:is(.workspace, .phone) mark.rally-mention {
   display: inline-flex;
   position: relative;
   align-items: center;

@@ -199,6 +199,7 @@ async function run(connected = false) {
     await api(mobile, 'join', { actor: people[1], code })
     await page.goto(url)
     await mobile.goto(url)
+    await mobile.getByRole('button', { name: /Friday dinner/ }).tap()
     if (connected) {
       await press('Connected apps')
       await btn('Connect GitHub').waitFor()
@@ -297,9 +298,13 @@ async function run(connected = false) {
     assert.equal(await btn('Edit group photo', mobile).count(), 0)
     await mobile.locator('dialog .member-link img').waitFor()
     await mobile.keyboard.press('Escape')
-    await press('Open navigation', mobile)
-    await press('Edit profile photo', mobile)
+    await press('Back to groups', mobile)
+    await press('Settings', mobile)
+    await mobile.locator('.phone-account').tap()
+    await press('Change profile photo', mobile)
     await crop(mobile, 'photo-mobile')
+    await press('Chats', mobile)
+    await mobile.getByRole('button', { name: /Friday dinner/ }).tap()
     await duringSend('Group message', 'How about dinner after our pitch?', async () => {
       assert.equal(await page.locator('.bot-thinking').count(), 0)
     })

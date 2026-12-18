@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 90" preserveAspectRatio="none" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#533677"/><stop offset=".22" stop-color="#b35b8b"/><stop offset=".4" stop-color="#ff866c"/><stop offset=".59" stop-color="#ffc377"/><stop offset=".74" stop-color="#ed7f66"/>
+    </linearGradient>
+    <linearGradient id="dusk">
+      <stop stop-color="#262038"/><stop offset=".23" stop-color="#282039" stop-opacity=".96"/><stop offset=".48" stop-color="#29203c" stop-opacity=".78"/><stop offset=".66" stop-color="#352341" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fffdd5"/><stop offset="1" stop-color="#ffdd8f"/></linearGradient>
+    <pattern id="windows" width="7" height="9" patternUnits="userSpaceOnUse">
+      <path fill="#896186" d="M1 1h2v2H1zm3 0h2v2H4zM1 5h2v2H1z"/>
+      <path fill="#ee9080" d="M4 5h2v2H4z"/>
+    </pattern>
+    <pattern id="neon" width="9" height="8" patternUnits="userSpaceOnUse">
+      <path fill="#694579" d="M1 1h6v2H1zM1 5h2v2H1z"/>
+      <path fill="#ffb571" d="M4 5h3v2H4z"/>
+    </pattern>
+    <path id="star" fill="#ffefc3" d="M0 -2h1v2h2v1H1v2H0V1h-2V0h2z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h180v90H0z"/>
+  <!-- Long banks of sunset clouds -->
+  <path fill="#825087" d="M57 12h16V8h5V6h9v2h7v3h5v2h11v1h-6v2H85v-1H57zM143 12h9v-2h6V7h5V5h9v1h8v8h-25v-1h-12z"/>
+  <path fill="#df7791" d="M70 18h11v-3h14v1h7v2h11v1H70zM139 13h8v-1h7v1h21v2h-19v-1h-17z"/>
+  <path fill="#ff9b88" d="M61 29h18v-3h8v-2h8v1h5v3h6v1h10v1H61zM97 22h12v1H97zM163 24h7v-2h10v5h-23v-1h6zM128 19h8v1h-8z"/>
+  <path fill="#ffc28f" d="M91 33h14v1H91zM110 32h10v1h-10zM139 29h15v1h-15zM148 33h10v1h-10zM92 39h10v1H92z"/>
+  <path fill="url(#sun)" d="M123 25h10v1h3v2h2v2h2v3h1v4h1v7h-1v3h-2v3h-22v-3h-2v-3h-1v-8h1v-4h2v-3h2v-2h2v-1h2z"/>
+  <path fill="#ffaf75" d="M106 39h17v1h-17zM132 42h24v1h-24zM107 45h28v1h-28zM114 48h29v1h-29z"/>
+  <g fill="#ffd7b5">
+    <path d="M99 6h1v1h-1zM116 13h1v1h-1zM152 4h1v1h-1zM141 22h1v1h-1zM159 18h1v1h-1zM111 26h1v1h-1zM130 9h1v1h-1zM107 9h1v1h-1z"/>
+    <use xlink:href="#star" x="123" y="6"/><use xlink:href="#star" x="150" y="25"/><use xlink:href="#star" x="104" y="16"/>
+  </g>
+  <!-- Hills and three layers of rooftops -->
+  <path fill="#cf6876" d="M50 40h29v2h7v2h8v2h10v3h6v2h7v1h16v-2h9v-2h5v-2h8v-3h7v-3h5v-2h7v-1h6v42H50z"/>
+  <path fill="#a55375" d="M54 46h24v3h5v-4h7v5h4v-3h4v4h5v-2h4v6h6v-8h2v-3h6v9h5v-2h3v-4h3v7h4v-2h8v-7h5v2h6v-6h5v3h4v-3h8v-4h8v40H54z"/>
+  <path fill="#71446c" d="M78 53h10v4h5v-4h7V42h2v-2h5v3h3v16h5v-4h8v3h6v3h7V49h6v8h6v-5h11V40h9v7h12v37H78z"/>
+  <path fill="url(#windows)" d="M101 44h8v14h-8zM116 57h6v7h-6zM160 42h7v18h-7zM92 55h6v17h-6zM138 51h3v10h-3z"/>
+  <path fill="#ffc385" d="M101 46h2v2h-2zM115 49h4v1h-4zM105 54h2v2h-2zM124 54h2v1h-2zM162 46h3v1h-3z"/>
+  <path fill="#473157" d="M44 56h30v-6h13v8h7v6h10v-4h9v7h4v-4h11v6h18v-7h9v-5h9v-5h16v38H44z"/>
+  <path fill="url(#neon)" d="M76 53h10v17H76zM104 62h8v12h-8zM118 66h9v14h-9zM169 55h9v20h-9z"/>
+  <path fill="#302744" d="M75 71h18v-4h6v6h8v-4h4v6h7v-4h3v5h8v14H75zM128 68h5v-3h47v25h-52z"/>
+  <path fill="#1e1a34" d="M48 87h30v-6h5v-2h4v-4h5v3h4v3h6v3h8v-4h6v3h4v-2h5v-5h5v-6h50v20H48z"/>
+  <path fill="#ff996d" d="M126 68h54v1h-54zM92 64h7v1h-7zM104 60h8v1h-8zM120 69h2v2h-2z"/>
+  <path fill="#523457" d="M126 69h54v3h-54zM133 74h47v1h-47zM136 79h10v8h-10zM151 79h10v8h-10zM166 79h10v8h-10z"/>
+  <path fill="#e28570" d="M137 80h3v6h-3zm5 0h3v6h-3zM152 80h3v6h-3zM167 80h3v6h-3zm5 0h3v6h-3z"/>
+  <path fill="#ffcc82" d="M137 80h3v3h-3zm5 0h3v3h-3zM167 80h3v3h-3zm5 0h3v3h-3z"/>
+  <!-- Power lines -->
+  <path stroke="#352041" fill="none" d="M180 11q-33 10-63-13M180 7Q160 14 128-1M180 24l-7 2q-15 13-38 10M174 25l6-3"/>
+  <path fill="#29203d" d="M172 14h2v54h-2zM166 20h13v2h-13zM169 25h10v1h-10zM168 17h1v3h-1zM176 17h1v3h-1zM170 30h2v6h-2zM94 51h1v14h-1zM91 53h6v1h-6zM105 35h1v6h-1z"/>
+  <path fill="#fd9c72" d="M171 16h1v4h-1zM171 37h1v16h-1zM105 34h1v1h-1z"/>
+  <path fill="url(#dusk)" d="M0 0h180v90H0z"/>
+</svg>

@@ -8,6 +8,7 @@ import jpeg from 'jpeg-js'
 import { hostedApi } from '../cloud/http.mjs'
 import { Ledger } from '../service/ledger.mjs'
 import { createWorkspace } from '../service/workspace.mjs'
+import { nextDay } from '../service/choices.mjs'
 
 const origin = 'https://rally.example.test'
 const foreign = 'https://unrelated.example.test'
@@ -98,6 +99,70 @@ function fixture(t, computer = async () => frame) {
   }
   return { db, request, json, signup, group, calls, env }
 }
+
+test('hosted overview and meetups revalidate membership, skip preview routes and reset on signup', async (t) => {
+  const { group, request, signup, env } = fixture(t)
+  // A stray deployment variable cannot enable the local preview on a Worker.
+  env.RALLY_MOBILE_PREVIEW = '1'
+  const { owner, member, room } = await group()
+  const open = { room, op: 'read' }
+  for (const route of ['memory', 'preview', 'memoryDemo', 'meetupDemo']) {
+    await member.post(route, open, 404)
+  }
+  assert.equal((await request('/api/preview', { body: {} })).status, 401)
+  const outsider = await signup('Outsider')
+  await outsider.post('meetups', open, 403)
+  await member.post('meetups', { ...open, actor: owner.me.id }, 409)
+  await owner.post('task', { room, text: 'Plan the route' })
+  await owner.post('send', {
+    room,
+    text: 'My limit is €18 private-canary',
+    private: true,
+    nonce: randomUUID(),
+  })
+  const created = await owner.post('meetups', {
+    room,
+    op: 'create',
+    kind: 'turnout',
+    min: 2,
+    title: 'After work',
+    place: 'Fountain',
+    date: nextDay(),
+    from: '18:30',
+    duration: 30,
+    price: 5,
+  })
+  const { id, token } = created.view.events[0]
+  const ballot = { room, op: 'vote', id, token, yes: true, extra: false }
+  await owner.post('meetups', ballot)
+  const event = (await member.post('meetups', ballot)).view.events[0]
+  assert.equal(event.status, 'confirmed')
+  const overview = (cookie, etag) =>
+    request('/api/state?overview=1', {
+      cookie,
+      headers: etag ? { 'if-none-match': etag } : {},
+    })
+  const response = await overview(member.cookie)
+  const tag = response.headers.get('etag')
+  assert.ok(tag)
+  const state = await response.json()
+  assert.equal(state.room, undefined)
+  assert.equal(state.preview, undefined)
+  assert.equal(state.groups[0].meetups.active, 1)
+  assert.equal(state.groups[0].tasks[0].text, 'Plan the route')
+  assert.doesNotMatch(JSON.stringify(state), /private-canary|€18|memoryPreview|sources|activity/)
+  assert.equal((await overview(member.cookie, tag)).status, 304)
+  const { code } = await owner.post('invite', { room })
+  await signup('NewMember', code)
+  await member.post('meetups', ballot, 409)
+  assert.equal((await member.post('meetups', open)).view.events[0].count, 0)
+  const changed = await overview(member.cookie, tag)
+  assert.equal(changed.status, 200)
+  await member.post('logout')
+  const signedOut = await overview(member.cookie, changed.headers.get('etag'))
+  assert.equal(signedOut.status, 200)
+  assert.deepEqual((await signedOut.json()).groups, [])
+})
 
 test('hosted requests validate origin, destination, input type and the signed-in actor', async (t) => {
   const { request, json, signup } = fixture(t)

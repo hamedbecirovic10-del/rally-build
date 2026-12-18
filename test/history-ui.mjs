@@ -45,7 +45,7 @@ try {
     assert(res.ok())
   }
   await api('login', identity)
-  await page.goto(origin)
+  await page.goto(origin + '/?room=' + room)
   const stream = page.locator('.stream')
   const goUp = () =>
     stream.evaluate((el) => {

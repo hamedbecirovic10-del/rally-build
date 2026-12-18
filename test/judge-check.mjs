@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { application } from '../service/http.mjs'
+import { nextDay } from '../service/choices.mjs'
 
 async function signUp(origin, name) {
   let actor, cookie
@@ -23,6 +24,7 @@ async function signUp(origin, name) {
   await request('signup', { name, email: name + '@example.test', password: randomUUID() })
   actor = (await request('state')).me.id
   return {
+    actor,
     request,
     read: async (room) => (await request('state?room=' + room)).room,
     send: (room, text, priv = false, nonce = randomUUID()) =>
@@ -43,6 +45,24 @@ async function check(origin) {
   await bao.request('pair', { room, platform: 'telegram' }, 403)
   console.log(
     '✓ Three members joined one team. A teammate could neither pair a channel nor access a second group.',
+  )
+
+  const meet = async (member, options = { op: 'read' }) =>
+    (await member.request('meetups', { room, ...options })).view.quiet
+  const interest = { op: 'signal', activity: 'Coffee', date: nextDay(), from: '15:00', until: '16:00' }
+  const [first] = await meet(alex, { ...interest, friend: bao.actor })
+  assert.equal(first.match, undefined)
+  assert.deepEqual(await meet(bao), [])
+  assert.deepEqual(await meet(cleo), [])
+  const [second] = await meet(bao, { ...interest, friend: alex.actor, from: '15:20' })
+  assert.equal(second.match.start, 15 * 60 + 20)
+  const accept = { op: 'accept', yes: true, token: second.match.token }
+  assert.equal((await meet(alex, { ...accept, id: first.id }))[0].match.confirmed, false)
+  assert.equal((await meet(bao, { ...accept, id: second.id }))[0].match.confirmed, true)
+  assert.deepEqual(await meet(cleo), [])
+  assert.doesNotMatch(JSON.stringify(await cleo.read(room)), /Coffee|15:20/)
+  console.log(
+    '✓ A coffee invitation appeared only after mutual interest. Two accepted. The third member saw neither invitation.',
   )
 
   const nonce = randomUUID()

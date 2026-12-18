@@ -1,4 +1,5 @@
 import { publicChoice, publicPlan } from './briefing.mjs'
+import { indexedMatches, focus, historyText, safeUrl } from './memory.mjs'
 
 // Build topic notes for this request only. Edges point to original public posts
 // in the selected room. Neither the graph nor its scores are persisted.
@@ -23,23 +24,19 @@ const marks = (n) => Array(n).fill('?').join(',')
 const published = "room=? AND recipient=''"
 const textField = "CASE WHEN recipient='' THEN json_extract(body,'$.text') END"
 
-function safeUrl(raw) {
-  if (typeof raw !== 'string' || raw.length > 1500) return
-  try {
-    const url = new URL(raw)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
-    return url.origin + url.pathname
-  } catch {
-    return
-  }
-}
-
 function links(text) {
   const found = new Set()
   for (const [label] of text.matchAll(
     /\[\[[^\]\n]{1,80}\]\]|#[\p{L}\p{N}_-]{2,64}|https?:\/\/[^\s<>"\]]+/giu,
   )) {
-    const value = /^http/i.test(label) ? safeUrl(label.replace(/[,.!)]+$/, '')) : label.toLowerCase()
+    const value = /^http/i.test(label)
+      ? safeUrl(label.replace(/[,.!)]+$/, ''))
+      : '#' +
+        label
+          .replace(/^#|^\[\[|\]\]$/g, '')
+          .trim()
+          .toLowerCase()
+          .replace(/[\s_-]+/g, '-')
     if (value) found.add(value)
     if (found.size === 6) break
   }
@@ -64,6 +61,7 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
   const query = briefing ? [] : words(request).slice(0, 10)
   const topics = links(request)
   const nodes = new Map()
+  const indexed = new Map()
   // Replies point at a message, while each checklist entry has a separate
   // completion state. Keep one primary node per source plus its other entries.
   const siblings = new Map()
@@ -71,8 +69,19 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
   const counts = new Map()
   const quote = post.quote?.id
   const add = (m, card) => {
-    if (!m || m.id === post.id || m.control || m.actionId || m.pick || (!m.text && !m.media?.length)) return
-    if (m.bot && (!m.model || m.model === 'Local' || m.planId)) return
+    if (
+      !m ||
+      m.id === post.id ||
+      m.control ||
+      m.system ||
+      m.actionId ||
+      m.pick ||
+      m.planId ||
+      m.media?.some((f) => f.voice) ||
+      (!m.text && !m.media?.length)
+    )
+      return
+    if (m.bot && (!m.model || m.model === 'Local')) return
     if (nodes.has(m.id) && !card) return
     if (excludePublic(m.text || '')) return
     // Reviewed commitments may have a server-generated author prefix.
@@ -99,6 +108,15 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
         if (word.length >= 4 && !query.includes(word)) query.push(word)
         if (query.length >= 8) break
       }
+    }
+  }
+  if (!briefing) {
+    // Historical aliases, normalized tags and intersections complement literal
+    // ledger matches. They never substitute for the original post or its ACL.
+    const lookup = request + ' ' + query.join(' ')
+    for (const hit of indexedMatches({ db, person, room, post, request: lookup, excludePublic })) {
+      add(hit.m)
+      indexed.set(hit.m.id, hit)
     }
   }
   search(db, room, query.slice(0, 8), 96).forEach(parse)
@@ -140,8 +158,10 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
       words([node.m.author, node.text, ...(node.m.media || []).slice(0, 4).map((f) => f.name)].join(' ')),
     )
     node.hits = query.filter((term) => terms.has(term))
+    node.match = indexed.get(node.m.id)
+    const boost = !node.match ? 0 : node.match.why === 'linked' ? 0.25 : 1 + 1 / (1 + node.match.rank)
     node.direct = quote === node.m.id || [...topics].some((key) => node.targets.has(key))
-    node.anchor = (node.direct ? 50 : 0) + node.hits.length + (node.card ? 0.5 : 0)
+    node.anchor = (node.direct ? 50 : 0) + node.hits.length + (node.card ? 0.5 : 0) + boost
     return node.anchor > 0
   }
   const latest = (a, b) => b.m.time - a.m.time
@@ -203,6 +223,10 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
     const exact = query.length > 1 && node.text.toLowerCase().includes(query.join(' '))
     const artifact = node.card ? (briefing || node.card.kind === priority ? 6 : 2) : 0
     node.score = (node.direct ? 100 : 0) + topical + (exact ? 4 : 0) + artifact + 3 / (1 + index / 5)
+    if (node.match) {
+      const { why, rank, correction } = node.match
+      node.score += (why === 'linked' ? 2 : 5) / (1 + rank / 4) + (correction ? 4 : 0)
+    }
     if (node.m.bot) node.score *= 0.35
     for (const topic of node.targets) {
       const peers = byTopic.get(topic)
@@ -213,7 +237,7 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
   // Propagate from the best original matches only. Repeated links and cycles
   // cannot compound a score or manufacture independent corroboration.
   for (const seed of anchors) {
-    if (!seed.direct && !seed.hits.length) continue
+    if (!seed.direct && !seed.hits.length && !seed.match) continue
     for (const neighbor of seed.neighbors)
       neighbor.boost = Math.max(neighbor.boost || 0, Math.min(seed.score * 0.72, 25))
   }
@@ -223,23 +247,20 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
 
 function excerpt(node, limit) {
   const { m, text, url, card, hits } = node
-  let body = text
-  if (text.length > limit && hits.length) {
-    const lower = text.toLowerCase()
-    const pos = hits
-      .map((w) => lower.indexOf(w))
-      .filter((i) => i >= 0)
-      .sort((a, b) => a - b)[0]
-    if (pos >= limit - 80) body = '…' + text.slice(Math.max(0, pos - 120))
+  // Redact before trimming. Cutting a token in half can defeat detection.
+  let body = historyText(text)
+  if (body.length > limit && (hits.length || node.match)) {
+    const start = focus(body, [...hits, ...(node.match?.terms || [])], limit - 2)
+    if (start > 0) body = '…' + body.slice(start).toWellFormed()
   }
   return {
-    by: clip(m.author || 'Member', 64),
+    by: clip(historyText(m.author || 'Member'), 64),
     body: clip(body, limit),
     time: m.time,
     source: url,
     kind: card?.kind || (m.bot ? 'assistant' : undefined),
     done: card?.kind === 'task' ? !!card.done : undefined,
-    files: m.media?.slice(0, 4).map((f) => clip(f.name, 80)),
+    files: m.media?.slice(0, 4).map((f) => clip(historyText(f.name), 80)),
   }
 }
 
@@ -270,10 +291,16 @@ export function agentContext(options) {
     const terms = words(request).slice(0, 8)
     const previous = []
     const seen = new Set()
-    for (const m of db.stream(person, room, true, 96).reverse()) {
+    const indexed = indexedMatches(options)
+    const matches = new Map(indexed.map((hit) => [hit.m.id, hit]))
+    const recent = db.stream(person, room, true, 96).reverse()
+    for (const m of [...recent, ...indexed.map((hit) => hit.m)]) {
       if (
         m.id === post.id ||
         m.control ||
+        m.system ||
+        m.planId ||
+        m.media?.length ||
         m.pick ||
         m.actionId ||
         m.artifact ||
@@ -286,12 +313,13 @@ export function agentContext(options) {
       seen.add(signature)
       const tokens = new Set(words(m.text))
       const hits = terms.filter((t) => tokens.has(t))
-      const body = excerpt({ m, text: m.text, hits }, 700).body
+      const match = matches.get(m.id)
+      const { by, body } = excerpt({ m, text: m.text, hits, match }, 700)
       const index = previous.length
       previous.push({
         index,
-        score: hits.length * 3 + 4 / (index + 1),
-        item: { by: clip(m.author || 'Member', 64), body, time: m.time },
+        score: hits.length * 3 + 4 / (index + 1) + (match ? 5 / (match.rank + 1) : 0),
+        item: { by, body, time: m.time },
       })
     }
     const chosen = []
@@ -306,6 +334,7 @@ export function agentContext(options) {
   const selected = new Map()
   const sources = new Map()
   const duplicates = new Set()
+  const focused = []
   const candidates = graph(options)
   let budget = contextBytes - size(input)
   for (const node of candidates) {
@@ -325,6 +354,9 @@ export function agentContext(options) {
     selected.set(node, item)
     if (!sources.has(node.m.id)) sources.set(node.m.id, item)
     input.evidence.push(item)
+    if (node.direct || node.match?.why === 'match' || node.match?.why === 'related') {
+      focused.push(node)
+    }
     budget -= cost
     if (selected.size === 24) break
   }
@@ -337,5 +369,23 @@ export function agentContext(options) {
       .filter((ref) => ref && ref !== parent?.ref)
     if (links.length) item.related = links.slice(0, 4)
   }
+  if (focused.length) {
+    const count = focused[0].match?.correction ? 1 : 5
+    localSources.set(
+      input,
+      focused.slice(0, count).map((node) => {
+        const { by, body, kind, done } = excerpt(node, 240)
+        const prefix = kind !== 'task' ? '' : done ? '[Done] ' : '[Open] '
+        return { by, body: prefix + body }
+      }),
+    )
+  }
   return input
+}
+
+// Keep selection metadata out of serialized requests, posts and app state.
+// The offline fallback only quotes already approved public evidence.
+const localSources = new WeakMap()
+export function localRecall(input) {
+  return localSources.get(input) || input.evidence.slice(0, 5)
 }

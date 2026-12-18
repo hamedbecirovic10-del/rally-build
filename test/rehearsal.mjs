@@ -73,6 +73,7 @@ try {
       if (!req.url().startsWith(url + '/') && !req.url().startsWith('data:')) issues.push('External request')
     })
     await p.goto(url)
+    if (p === mobile) await p.getByRole('button', { name: /Friday dinner/ }).tap()
     await button('Group chat', p).waitFor()
   }
   await wait(1150)
