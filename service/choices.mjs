@@ -21,8 +21,14 @@ const foreignAmount =
   /(?:(?!€)\p{Sc}|\b(?:usd|gbp|chf|cad|aud|jpy|inr|dollars?|pounds?|francs?|yen|rupees?)\b)\s*\d|\d\s*(?:(?!€)\p{Sc}|(?:usd|gbp|chf|cad|aud|jpy|inr|dollars?|pounds?|francs?|yen|rupees?)\b)/iu
 // Consume negative spans before matching "available" or "free" within
 // them. Otherwise "not available until" sets both bounds to the same time.
-const unavailable =
-  /\b(?:unavailable|(?:not|no longer) (?:free|available)|busy|(?:can['’]t|cannot|can not) (?:make(?: it)?|come|attend|join))\s+(?:(before|until|after|from|at)\s+)?(\d+(?::\d+)?(?:\s*[ap]m)?)\b/gi
+const busyPhrase = String.raw`\b(?:unavailable|(?:not|no longer) (?:free|available)|busy|(?:can['’]t|cannot|can not) (?:make(?: it)?|come|attend|join))\s+`
+const timeValue = String.raw`(\d+(?::\d+)?(?:\s*[ap]m)?)\b`
+const busyRange = new RegExp(
+  busyPhrase + String.raw`(?:from\s+)?` + timeValue + String.raw`\s*(?:to|until|till|[-–—])\s*` + timeValue,
+  'gi',
+)
+const busyBetween = new RegExp(busyPhrase + 'between\\s+' + timeValue + '\\s+and\\s+' + timeValue, 'gi')
+const unavailable = new RegExp(busyPhrase + '(?:(before|until|after|from|at)\\s+)?' + timeValue, 'gi')
 const timeRules = [
   [
     'from',
@@ -49,13 +55,28 @@ export function explicit(text) {
     result.cost = NaN
   } else if (cash)
     result.cost = Number(cash.slice(1).find(Boolean).replace(',', '.')) - (/^under/i.test(cash[0]) ? 0.01 : 0)
-  const affirmative = clean.replace(unavailable, (_, marker, time) => {
-    const key = marker?.toLowerCase()
-    const field =
-      key === 'until' || key === 'before' ? 'from' : key === 'after' || key === 'from' ? 'until' : 'block'
-    result[field] = parseTime(time)
+  const blocked = []
+  function range(_, start, end) {
+    const from = parseTime(start)
+    const until = parseTime(end)
+    // An ambiguous or overnight range cannot be applied to a single day.
+    result.busy ??= []
+    result.busy.push([from, until > from ? until : NaN])
     return ' '
-  })
+  }
+  const affirmative = clean
+    .replace(busyRange, range)
+    .replace(busyBetween, range)
+    .replace(unavailable, (_, marker, time) => {
+      const key = marker?.toLowerCase()
+      const minute = parseTime(time)
+      if (key === 'until' || key === 'before') result.from = minute
+      else if (key === 'after' || key === 'from') result.until = minute
+      else blocked.push(minute)
+      return ' '
+    })
+  // Existing encrypted preferences store a single unavailable instant.
+  if (blocked.length) result.block = blocked.length === 1 ? blocked[0] : blocked
   for (const [name, re] of timeRules) {
     const value = re.exec(affirmative)?.[1]
     if (value) result[name] = parseTime(value)
@@ -107,7 +128,12 @@ export function personal(text, old = {}) {
   if (possibleCap.test(text) && (!Number.isFinite(limits.cost) || (!discreet && text.includes('?'))))
     return { clarifyBudget: true }
   if ((discreet || !text.includes('?')) && Object.keys(limits).length) {
-    if (Object.values(limits).some((n) => !Number.isFinite(n))) return { hold: true }
+    if (
+      Object.values(limits)
+        .flat(2)
+        .some((n) => !Number.isFinite(n))
+    )
+      return { hold: true }
     const updated = { ...old, ...limits }
     if ('from' in limits && !('block' in limits)) delete updated.block
     return { limits: updated }
@@ -162,7 +188,8 @@ export function shared(messages, hints = []) {
     cost: Math.min(Infinity, ...values('cost')),
     from: Math.max(0, ...values('from')),
     until: Math.min(1440, ...values('until')),
-    blocks: values('block'),
+    blocks: values('block').flat(),
+    busy: values('busy').flat(),
     sources: [...new Set(all.flatMap((row) => Object.values(row).map((x) => x.message)))],
   }
 }
@@ -176,6 +203,20 @@ export function nextDay() {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
+// The same private constraints apply to a chat proposal and a multi-stop meetup.
+// A busy interval ends exactly when the next valid activity can begin.
+export function withinLimits(limits = {}, start, end, price) {
+  const block = limits.block
+  const hits = (t) => start <= t && t < end
+  return (
+    price <= (limits.cost ?? Infinity) &&
+    start >= (limits.from ?? 0) &&
+    end <= (limits.until ?? 1440) &&
+    !(Array.isArray(block) ? block.some(hits) : hits(block)) &&
+    !limits.busy?.some(([from, until]) => start < until && end > from)
+  )
+}
+
 // Never serialize member rows, individual busy intervals, or private reasons in a public answer.
 export async function choose({ offers, verified, sample }, publicFacts, people, readFree, date = nextDay()) {
   const candidates = offers.flatMap((offer) =>
@@ -210,14 +251,9 @@ export async function choose({ offers, verified, sample }, publicFacts, people, 
   for (const [i, c] of candidates.entries()) {
     const end = c.start + c.offer.duration
     const overlap = (t) => t >= c.start && t < end
-    const privateFit = people.every(
-      ({ limits: l = {} }) =>
-        c.offer.price <= (l.cost ?? Infinity) &&
-        c.start >= (l.from ?? 0) &&
-        end <= (l.until ?? 1440) &&
-        !overlap(l.block),
-    )
-    if ([f.from, f.until, ...f.blocks].some((x) => !Number.isFinite(x)))
+    const overlapsRange = ([from, until]) => c.start < until && end > from
+    const privateFit = people.every(({ limits }) => withinLimits(limits, c.start, end, c.offer.price))
+    if ([f.from, f.until, ...f.blocks, ...(f.busy || []).flat()].some((x) => !Number.isFinite(x)))
       c.issue = 'I need a valid time before I can compare these options.'
     else if (c.offer.price > 0 && Number.isNaN(f.cost))
       c.issue = 'Please confirm the budget in euros per person.'
@@ -227,7 +263,12 @@ export async function choose({ offers, verified, sample }, publicFacts, people, 
     else if (end > f.until)
       c.issue = 'The ' + c.offer.duration + ' minutes would run past ' + clock(f.until) + '.'
     else if (failed) c.issue = 'Calendar availability could not be confirmed.'
-    else if (f.blocks.some(overlap) || !privateFit || calendars.some((a) => !a[i]))
+    else if (
+      f.blocks.some(overlap) ||
+      (f.busy || []).some(overlapsRange) ||
+      !privateFit ||
+      calendars.some((a) => !a[i])
+    )
       c.issue = 'That option does not work for the whole group.'
   }
   // Prefer the earliest valid time. Use the menu's order to break ties.

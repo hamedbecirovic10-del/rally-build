@@ -503,3 +503,16 @@ test('unrelated counts and links keep approvals, a private cutoff and a public c
   await h.write('@Rally replan')
   assert.equal((await h.read()).plan.status, 'conflict')
 })
+
+test('two blocked starts and a busy window stay private across restarts', async (t) => {
+  const { h, m, restart } = await harness(t)
+  await m.write('I am unavailable at 09:00 and unavailable at 09:15. Keep this private.', true)
+  await restart()
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  assert.equal((await h.read()).plan.start, '09:30')
+  await m.write('I am busy from 09:30 until 10:10 for an appointment. Keep this private.', true)
+  await h.write('@Rally replan')
+  const after = await h.read()
+  assert.equal(after.plan.start, '10:15')
+  assert.doesNotMatch(JSON.stringify(after), /09:15|10:10|appointment/)
+})
