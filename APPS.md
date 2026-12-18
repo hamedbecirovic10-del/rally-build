@@ -4,7 +4,14 @@
 
 Run `npm install` and install Google Chrome. The browser launches headlessly with a fresh profile for each inspection. Set `RALLY_CHROME_PATH` to an absolute Chrome executable path if Chrome is outside the standard location. Run `node --test test/browser.test.mjs test/apps.test.mjs` to check the integrations. A skipped Chrome test means the local browser still needs verification.
 
-The sample works offline. Without `COMPOSIO_API_KEY`, the catalog and connected account list report that connections are disabled. Keep keys on the server in the local environment or private `.env.rally` file. A project key enables real account connections even in demo mode. Use a dedicated Composio project for this installation and connect only accounts you control.
+The sample works offline. Without `COMPOSIO_API_KEY`, **Browse** shows a searchable local preview sourced from [Composio’s public toolkit directory](https://docs.composio.dev/toolkits.md). It contains names and identifiers only. The 2,472 toolkit entries include variants of the same app. Run `node scripts/catalog.mjs` to refresh it before rebuilding. Keep keys on the server in the local environment or private `.env.rally` file. A project key enables real account connections even in demo mode. Use a dedicated Composio project for this installation and connect only accounts you control.
+
+### Enable live connections
+
+1. Select the dedicated project in [Composio project settings](https://dashboard.composio.dev/~/project/settings/api-keys). Copy the project API key into the ignored `.env.rally` file as `COMPOSIO_API_KEY`. Never put this in the browser or a shared message.
+2. Run `npm run stop` and `npm start`. Choose **Apps → Browse**. The authenticated directory replaces the public preview. Search by product name or toolkit slug, select an app for its permissions and choose **Connect** when available.
+3. Authorize your own account in the provider window. Return to **Connected** and use **Refresh apps**. **Group access** is specific to the current room. Calendar consent is separate from linking the account. Disconnecting Gmail keeps Calendar consent intact.
+4. To ingest messages from a group chat, open **WhatsApp**, **Telegram** or **Discord** in Browse and choose the chat pairing action as the group owner. [Chat pairing](CHANNELS.md) works independently of the personal Composio connection.
 
 ## Account permissions
 

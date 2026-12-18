@@ -18,9 +18,18 @@ Open [Rally](http://127.0.0.1:8787). Create an account and choose **New group**.
 
 The sun or moon in the header changes appearance. New browsers start in dark mode. Each browser remembers its own choice across reloads and tabs.
 
+## Make your group your own
+
+- Select your name or photo at the bottom of the sidebar. On a phone, open the navigation menu first. Select **Choose photo**, crop by dragging or using the arrow keys, adjust zoom and select **Save photo**. For a group picture, the owner selects the group name at the top and **Edit group photo**.
+- JPEG, PNG and WebP files up to 15 MB and 48 megapixels are accepted. The browser sends the cropped square only. Rally re-encodes the image to a JPEG up to 256 pixels across and drops embedded metadata. Photos are visible to signed-in members sharing the corresponding group. Your personal photo follows you across groups. Use **Remove photo** to restore the default.
+- Search groups by name. The sidebar preview always comes from a public message. Reply to a bubble with the curved arrow. Selecting the quote jumps back to its source. A check mark means that Rally stored the message. It does not indicate that anyone read it.
+- Select **Apps** in the sidebar or **Connected apps** in the agent panel. **Browse** searches the directory. **Connected** manages your accounts. **Group access** controls what the current group can use. See [app setup](APPS.md) and [chat pairing](CHANNELS.md).
+
+![The account app directory before a project key is configured](docs/apps.png)
+
 ## A 90-second walkthrough
 
-[Download the 63-second screen recording](docs/walkthrough.mp4) · [See the mobile view](docs/phone.png)
+[Download the 70-second screen recording](docs/walkthrough.mp4) · [See the mobile view](docs/phone.png)
 
 The recording uses separate signed-in browser sessions and labeled synthetic chat messages. The second account votes from a phone-sized viewport. The video follows the presenter’s screen.
 
@@ -74,10 +83,11 @@ SQLite state and the local encryption key live in `.rally-data/`. Private messag
 ```sh
 npm test
 npm run onboarding
+npm run messaging
 npm run rehearse
 ```
 
-Run browser checks after the web build. Both start temporary local servers with separate databases. The first checks real registration, invitations, theme persistence and private consent. The second runs the walkthrough using two browser contexts. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
+Run browser checks after the web build. They start temporary local servers with separate databases. Onboarding checks registration, invitations, theme persistence and private consent. Messaging exercises photo uploads, replies, app discovery, chat pairing instructions and a simulated provider authorization flow. Rehearsal runs the walkthrough using two browser contexts. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
 
 Tests exercise real local storage, HTTP and Chrome. Chat networks, model responses and app APIs use controlled test fixtures. Verify live account permissions separately.
 
@@ -93,4 +103,4 @@ Reset moves the old database and key to an ignored `.rally-backup-*` directory. 
 
 ## Source map
 
-Hamed and Mate's Rally project starts with an empty Git history and an npm setup commit. The original implementation for this repository is in [web](web) for React, CSS and pixel characters, [service](service) for access control, storage, reasoning, scheduling, browser inspection and adapters, and [test](test) for automated checks and rehearsal. The lockfile records third-party packages, which retain their own licenses.
+Hamed and Mate's Rally project starts with an empty Git history and an npm setup commit. The original implementation for this repository is in [web](web) for React, CSS and pixel characters, [service](service) for access control, storage, reasoning, scheduling, browser inspection and adapters, and [test](test) for automated checks and rehearsal. The lockfile records third-party packages, which retain their own licenses. The public [Composio toolkit index](https://docs.composio.dev/toolkits.md) supplies product names and identifiers for offline discovery.

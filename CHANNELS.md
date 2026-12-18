@@ -25,6 +25,10 @@ Gateway heartbeats and reconnects run independently of answers. A resumable sess
 
 Meta's [Groups API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups) requires an Official Business Account and a Cloud API business number. It supports invite-only groups with up to eight participants. Ordinary consumer groups, WhatsApp Business app numbers and Multi-solution Conversations numbers are outside this integration. Rally connects to an existing API-managed group. Group creation and invitation happen separately through Meta.
 
+Before going live, review Meta’s [rules for AI providers](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/ai-providers). Meta restricts general-purpose assistants by market. Check the intended use and market in addition to business account eligibility.
+
+In Rally, sign in as the room owner, select **Paired chats → + → WhatsApp** or **Apps → Browse → WhatsApp → Pair WhatsApp chat**. The setup panel displays missing server setting names without showing their values. Use the group pairing code only after the server and webhook are ready.
+
 ### Configure the server
 
 | Required setting        | Value                                                                                                                               |
