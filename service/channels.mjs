@@ -13,6 +13,31 @@ const bytesEqual = (a, b) =>
   Buffer.byteLength(a) === Buffer.byteLength(b) &&
   timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
+const whatsappRequired = [
+  'WHATSAPP_PHONE_ID',
+  'WHATSAPP_TOKEN',
+  'WHATSAPP_APP_SECRET',
+  'WHATSAPP_VERIFY_TOKEN',
+  'WHATSAPP_PAIR_ADMINS',
+]
+const whatsappAdmins = (env) =>
+  String(env.WHATSAPP_PAIR_ADMINS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+
+// Local readiness only. Never return credentials, sender IDs or provider responses.
+export function whatsappStatus(env = process.env) {
+  const missing = whatsappRequired.filter((key) => {
+    const value = env[key]
+    if (typeof value !== 'string' || !value.trim()) return true
+    if (key === 'WHATSAPP_PHONE_ID') return !isId(value)
+    if (key === 'WHATSAPP_PAIR_ADMINS') return !whatsappAdmins(env).length
+    return false
+  })
+  return { configured: missing.length === 0, missing }
+}
+
 function attachment(name, size, download) {
   return { name: name.replace(/[\\/\p{Cc}]/gu, '_').slice(-150), size, download }
 }
@@ -82,12 +107,10 @@ export function createChannels(bridge, env = process.env, transport = {}) {
     WHATSAPP_TOKEN: wa,
     WHATSAPP_APP_SECRET: appSecret,
     WHATSAPP_VERIFY_TOKEN: verify,
-    WHATSAPP_GRAPH_VERSION: version = 'v27.0',
   } = env
-  const admins = (env.WHATSAPP_PAIR_ADMINS ?? '')
-    .split(',')
-    .map((a) => a.trim())
-    .filter(Boolean)
+  const { configured: whatsappReady } = whatsappStatus(env)
+  const admins = whatsappAdmins(env)
+  const version = /^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_VERSION) ? env.WHATSAPP_GRAPH_VERSION : 'v27.0'
   const controller = new AbortController()
   const { signal } = controller
   const warn = (msg) => {
@@ -422,10 +445,16 @@ export function createChannels(bridge, env = process.env, transport = {}) {
     const chat = m.group_id,
       actor = m.from_user_id || m.from
     const number = value.metadata.display_phone_number?.replace(/\D/g, '')
-    if (!chat || !actor || !m.id || (m.from && m.from === number)) return
+    if (
+      ![chat, actor, m.id].every((id) => typeof id === 'string' && id.trim()) ||
+      (m.from && m.from === number) ||
+      m.errors?.length
+    )
+      return
     const room = bridge.lookup('whatsapp', chat)
     const file = ['document', 'audio', 'image', 'video', 'sticker'].includes(m.type) ? m[m.type] : null
-    const text = (m.text?.body ?? file?.caption ?? '').trim()
+    if (m.type && m.type !== 'text' && !file) return
+    const text = (file ? (file.caption ?? '') : (m.text?.body ?? '')).trim()
     const forwarded = m.context?.forwarded || m.context?.frequently_forwarded
     if (/^\/pair\b/i.test(text)) {
       const match = pairing.exec(text)
@@ -447,26 +476,35 @@ export function createChannels(bridge, env = process.env, transport = {}) {
       return
     }
     if (!room) return
-    const contact = value.contacts?.find((c) => c.user_id === actor || (m.from && c.wa_id === m.from))
+    // The participant's number may be absent. Prefer the business-scoped
+    // sender ID and never attribute a post to the first contact in a batch.
+    const contact = value.contacts?.find((c) =>
+      m.from_user_id && c.user_id ? c.user_id === actor : m.from && c.wa_id === m.from,
+    )
     const files = []
     if (file?.id)
       files.push(
         attachment(
-          file.filename || m.type + '.' + (file.mime_type?.split('/')[1] || 'bin'),
+          file.filename || m.type + '.' + (file.mime_type?.split(';')[0].split('/')[1] || 'bin'),
           undefined,
           async () => {
             const descriptor = await whatsappRequest(
               encodeURIComponent(file.id) + '?phone_number_id=' + phone,
             )
             const url = new URL(descriptor.url)
-            if (url.origin !== 'https://lookaside.fbsbx.com' || descriptor.file_size > MAX_BYTES)
+            if (
+              url.origin !== 'https://lookaside.fbsbx.com' ||
+              descriptor.file_size > MAX_BYTES ||
+              (descriptor.id && descriptor.id !== file.id) ||
+              room !== bridge.lookup('whatsapp', chat)
+            )
               throw new Error('Unsupported media')
             return request(url, { headers: { authorization: 'Bearer ' + wa } })
           },
         ),
       )
     // Meta's Groups payload provides the body but no native mention entity.
-    const tag = /^@rally(?=$|[\s,:!?])/i
+    const tag = /^@rally(?=$|[\s,:!?]|\.(?:$|\s))/i
     const mentioned = !forwarded && tag.test(text)
     await deliver(
       {
@@ -474,7 +512,7 @@ export function createChannels(bridge, env = process.env, transport = {}) {
         chat,
         actor,
         id: m.id,
-        author: names([contact?.profile?.name]),
+        author: names([contact?.profile?.name || contact?.profile?.username]),
         time: time(m.timestamp),
         text: mentioned ? text.replace(tag, '@Rally') : text,
         history: false,
@@ -504,12 +542,19 @@ export function createChannels(bridge, env = process.env, transport = {}) {
     const meta = platform === 'whatsapp'
     if (meta && req.method === 'GET') {
       const q = new URL(req.url, 'http://localhost').searchParams
-      if (q.get('hub.mode') !== 'subscribe' || !bytesEqual(q.get('hub.verify_token'), verify))
+      const challenge = q.get('hub.challenge')
+      if (
+        !challenge ||
+        q.get('hub.mode') !== 'subscribe' ||
+        !verify?.trim() ||
+        !bytesEqual(q.get('hub.verify_token'), verify)
+      )
         return finish(403)
-      return finish(200, q.get('hub.challenge') ?? '')
+      return finish(200, challenge)
     }
     if (req.method !== 'POST' || (!meta && platform !== 'telegram')) return finish(404)
-    if (meta ? !(phone && appSecret && wa) : !(tg && secret)) return finish(404)
+    if (meta ? !whatsappReady : !(tg && secret)) return finish(404)
+    if (meta && !/^sha256=[a-f0-9]{64}$/.test(req.headers['x-hub-signature-256'])) return finish(403)
     if (!meta && !bytesEqual(req.headers['x-telegram-bot-api-secret-token'], secret)) return finish(403)
     let data
     try {
