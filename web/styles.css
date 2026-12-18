@@ -38,8 +38,6 @@
   --tint-hover: #533124;
   --focus: #ff996e;
   --focus-ring: #ff925822;
-  --send: #ff8055;
-  --send-hover: #ff9c77;
   --notice: #202530;
   --notice-ink: #c3cfea;
   --good: #7be0ad;
@@ -88,8 +86,6 @@
   --tint-hover: #ffe9dd;
   --focus: #bb481f;
   --focus-ring: #b4461d16;
-  --send: #cb4319;
-  --send-hover: #b63b17;
   --notice: #f2f5fb;
   --notice-ink: #505c75;
   --good: #257455;
@@ -403,8 +399,53 @@ img {
 .brand:hover .antenna {
   animation: wave 3.2s ease-in-out infinite;
 }
-.bot-success {
-  animation: hop 0.5s ease-out;
+.bot-thinking {
+  transform-origin: 50% 91%;
+  animation: rally-hop 1.26s infinite;
+}
+.bot-thinking .antenna {
+  animation: rally-spring 1.26s infinite;
+}
+@keyframes rally-hop {
+  0%,
+  62%,
+  100% {
+    transform: none;
+  }
+  8% {
+    transform: scale(1.09, 0.86);
+    animation-timing-function: cubic-bezier(0.16, 0.76, 0.32, 1);
+  }
+  24% {
+    transform: translateY(-18%) scale(0.97, 1.04);
+    animation-timing-function: cubic-bezier(0.48, 0, 0.8, 0.24);
+  }
+  36% {
+    transform: scale(1.1, 0.84);
+    animation-timing-function: ease-out;
+  }
+  45% {
+    transform: translateY(-7%) scale(0.98, 1.03);
+    animation-timing-function: ease-in;
+  }
+  53% {
+    transform: scale(1.04, 0.94);
+  }
+}
+@keyframes rally-spring {
+  0%,
+  62%,
+  100% {
+    transform: none;
+  }
+  12%,
+  40% {
+    transform: rotate(-9deg);
+  }
+  25%,
+  51% {
+    transform: rotate(7deg);
+  }
 }
 @keyframes blink {
   0%,
@@ -440,15 +481,6 @@ img {
   }
   10% {
     transform: rotate(8deg);
-  }
-}
-@keyframes hop {
-  0%,
-  100% {
-    transform: none;
-  }
-  40% {
-    transform: translateY(-3px);
   }
 }
 @keyframes rotate {
@@ -1005,26 +1037,6 @@ dialog p {
 .composer svg.lucide {
   width: 19px;
   height: 19px;
-}
-.send {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  color: var(--on-primary);
-  background: var(--send);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #dc51210c;
-}
-.send:hover:not(:disabled) {
-  background: var(--send-hover);
-}
-.send svg.lucide {
-  stroke-width: 2.4;
-}
-.send:disabled {
-  opacity: 1;
-  background: var(--faint);
-  color: var(--quiet);
 }
 .caption {
   text-align: center;
@@ -1634,10 +1646,6 @@ dialog p {
   .composer-wrap {
     padding-bottom: max(9px, env(safe-area-inset-bottom));
   }
-  .composer {
-    padding: 6px 7px 6px 9px;
-    gap: 2px;
-  }
   .composer textarea,
   input,
   select {
@@ -1768,14 +1776,8 @@ dialog p {
 :root[data-theme='dark'] .theme-toggle {
   color: #ffcb86;
 }
-:root[data-theme='dark'] .bot {
-  filter: brightness(1.09);
-}
 :root[data-theme='dark'] .bot .visor {
   fill: #15151b;
-}
-:root[data-theme='dark'] .scene .bot {
-  filter: brightness(1.08) drop-shadow(0 3px 12px #ff692932);
 }
 .portrait {
   background: var(--paper-tone);

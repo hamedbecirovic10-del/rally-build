@@ -2,35 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUpRight,
-  CalendarDays,
   Check,
   ChevronRight,
-  CircleDashed,
-  Cloud,
-  FileText,
-  GitBranch,
-  Hash,
   Info,
   LayoutGrid,
   LoaderCircle,
   LockKeyhole,
-  Mail,
   MessageCircle,
-  NotebookText,
   Plug,
-  Presentation,
   RefreshCw,
   Search,
   SearchX,
-  Send,
   ShieldCheck,
-  SquareKanban,
-  Table2,
-  Triangle,
-  Users,
-  Video,
   X,
 } from 'lucide-react'
+import AppIcon from './AppLogo'
 import directory from './catalog.json'
 import './apps.css'
 
@@ -44,47 +30,43 @@ const featured = [
   'linear',
   'googlesheets',
 ]
-const identities = {
-  gmail: [Mail, 'red'],
-  googlecalendar: [CalendarDays, 'blue'],
-  github: [GitBranch, 'ink'],
-  googledrive: [Triangle, 'green'],
-  notion: [NotebookText, 'ink'],
-  slack: [Hash, 'plum'],
-  linear: [CircleDashed, 'violet'],
-  googlesheets: [Table2, 'green'],
-  googledocs: [FileText, 'blue'],
-  googleslides: [Presentation, 'ochre'],
-  dropbox: [Cloud, 'blue'],
-  telegram: [Send, 'blue'],
-  discord: [MessageCircle, 'violet'],
-  whatsapp: [MessageCircle, 'green'],
-  zoom: [Video, 'blue'],
-  trello: [SquareKanban, 'blue'],
+function namesOnly(short, example) {
+  return {
+    short,
+    example,
+    detail:
+      'Rally can show up to five names for you in private chat when your account supports this read. Other members never receive the list.',
+  }
 }
 const permissions = {
+  linear: namesOnly('Project names', 'List my Linear projects'),
+  googledrive: namesOnly('File names', 'List my Google Drive files'),
+  googlesheets: namesOnly('Spreadsheet names', 'Show my Google Sheets spreadsheets'),
+  slack: namesOnly('Channel names', 'List my Slack channels'),
+  notion: namesOnly('Page titles', 'Show my Notion pages'),
   googlecalendar: {
-    short: 'Group free/busy check',
+    short: 'Shared availability',
     detail:
-      'Rally can check your availability for proposed times when you allow access in a group. Event names, guests and notes stay private.',
+      'In every group you join, Rally checks proposed times against your primary calendar. Others see the combined plan. Event names, guests and notes stay private.',
   },
   gmail: {
+    example: 'How many unread Gmail messages do I have?',
     short: 'Private unread count',
     detail:
       'In private chat, Rally can count unread messages in your Gmail inbox. It cannot read messages or send email.',
   },
   github: {
+    example: 'How many GitHub issues did I open?',
     short: 'Private issue count',
     detail:
       'In private chat, Rally can count open issues you authored on GitHub. It cannot read issue text or make changes.',
   },
 }
-const connectionOnly = {
-  short: 'Connection only',
+const privateReads = {
+  short: 'Account connection',
   detail:
-    'Rally has no tools for this app. Connecting an account does not let Rally read data or take actions in it.',
+    'Connect this app once for your account. Rally can check for compatible read-only lists when you ask by name in private chat. Some apps have no supported lists.',
 }
-const tones = ['violet', 'plum', 'green', 'blue', 'ochre', 'red']
 const normalize = (s) =>
   String(s)
     .toLowerCase()
@@ -92,21 +74,11 @@ const normalize = (s) =>
 const byTitle = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 const pageSize = 36
 
-function AppIcon({ app }) {
-  const key = normalize(app.slug)
-  const [Symbol, tone] = identities[key] || [null, tones[key.charCodeAt(0) % tones.length]]
-  return (
-    <span aria-hidden="true" className={'toolkit-icon tone-' + tone}>
-      {Symbol ? <Symbol /> : [...app.name][0]?.toUpperCase()}
-    </span>
-  )
-}
-
 function AppName({ app }) {
   return (
     <span className="toolkit-label">
       <strong title={app.name}>{app.name}</strong>
-      <small>{(permissions[app.slug] || connectionOnly).short}</small>
+      <small>{(permissions[app.slug] || privateReads).short}</small>
     </span>
   )
 }
@@ -123,7 +95,7 @@ function Empty({ icon: Symbol, title, children }) {
   )
 }
 
-export function Apps({ act, room, busy, open }) {
+export function Apps({ act, room, busy, open, askPrivately }) {
   const [tab, setTab] = useState('Browse')
   const [detail, setDetail] = useState(null)
   const [query, setQuery] = useState('')
@@ -143,8 +115,7 @@ export function Apps({ act, room, busy, open }) {
   const preview = catalog?.configured !== true
   const disabled = busy || !!pending
   const active = accounts?.accounts || []
-  const calendarCount = active.filter((account) => account.slug === 'googlecalendar').length
-  const tabs = ['Browse', 'Connected', 'Group access']
+  const tabs = ['Browse', 'Connected']
 
   async function refresh() {
     const id = ++run.current
@@ -197,10 +168,12 @@ export function Apps({ act, room, busy, open }) {
           ),
     [index, filter],
   )
+  const linqSearch =
+    filter.length >= 3 && ['imessage', 'linq', 'applemessages'].some((term) => term.includes(filter))
   const selected = index.all.find((app) => app.slug === detail)
-  const calendar = index.all.find((app) => app.slug === 'googlecalendar')
+  const example = permissions[selected?.slug]?.example
+  const canTry = room && example && active.some((account) => account.slug === selected.slug)
   const ready = accounts?.configured && !loading
-  const access = room?.calendar
 
   function go(next, slug = null) {
     setTab(next)
@@ -256,17 +229,6 @@ export function Apps({ act, room, busy, open }) {
     setPending('')
   }
 
-  async function consent(enabled) {
-    setPending('calendar')
-    setNotice('')
-    const saved = await act('calendar', { enabled })
-    if (saved)
-      setNotice(
-        enabled ? 'Availability checks enabled for this group.' : 'Calendar access revoked for this group.',
-      )
-    setPending('')
-  }
-
   function actionFor(app) {
     if (active.some((account) => account.slug === app.slug)) {
       return (
@@ -314,63 +276,6 @@ export function Apps({ act, room, busy, open }) {
     )
   }
 
-  function accessPanel() {
-    if (!room)
-      return (
-        <Empty icon={Users} title="Open a group to manage access">
-          <small>Each group has its own calendar permission.</small>
-        </Empty>
-      )
-    const needsAccount = calendarCount !== 1 || !ready
-    return (
-      <div className="apps-access">
-        <h3>{room.name}</h3>
-        <div className="apps-permission">
-          <label>
-            <AppIcon app={{ slug: 'googlecalendar', name: 'Google Calendar' }} />
-            <span>Allow calendar access for this group</span>
-            <input
-              type="checkbox"
-              checked={!!access}
-              aria-label="Allow calendar access for this group"
-              disabled={disabled || (!access && needsAccount)}
-              onChange={(e) => consent(e.target.checked)}
-            />
-          </label>
-          <p>{permissions.googlecalendar.detail}</p>
-          {access && <small>Turn this off to revoke access for {room.name}.</small>}
-          {needsAccount && !loading && (
-            <div className="apps-needs">
-              <small>
-                {calendarCount > 1
-                  ? 'Keep one Google Calendar account connected to check availability.'
-                  : 'Connect one Google Calendar account to check availability.'}
-              </small>
-              {calendarCount > 1 ? (
-                <button className="outline" type="button" onClick={() => go('Connected')}>
-                  Manage
-                </button>
-              ) : (
-                calendar && actionFor(calendar)
-              )}
-            </div>
-          )}
-        </div>
-        <h3>
-          <LockKeyhole />
-          Private chat only
-        </h3>
-        {['gmail', 'github'].map((slug) => (
-          <div className="apps-private" key={slug}>
-            <AppIcon app={{ slug }} />
-            <small>{permissions[slug].detail}</small>
-          </div>
-        ))}
-        <small className="apps-note">Other connections have no tools enabled in Rally.</small>
-      </div>
-    )
-  }
-
   return (
     <div className="apps-shell">
       <div className="apps-top">
@@ -386,7 +291,12 @@ export function Apps({ act, room, busy, open }) {
               tabIndex={tab === name ? 0 : -1}
               onClick={() => go(name)}
               onKeyDown={(e) => {
-                const next = { ArrowRight: (i + 1) % 3, ArrowLeft: (i + 2) % 3, Home: 0, End: 2 }[e.key]
+                const next = {
+                  ArrowRight: (i + 1) % tabs.length,
+                  ArrowLeft: (i + tabs.length - 1) % tabs.length,
+                  Home: 0,
+                  End: tabs.length - 1,
+                }[e.key]
                 if (next === undefined) return
                 e.preventDefault()
                 go(tabs[next])
@@ -467,6 +377,15 @@ export function Apps({ act, room, busy, open }) {
           </div>
         </div>
       )}
+      {!loading && !preview && !authorizing && !notice && (
+        <div className="apps-message apps-privacy">
+          <LockKeyhole />
+          <small>
+            Connect once for every group. Personal results stay in your private chat. Groups see only combined
+            availability.
+          </small>
+        </div>
+      )}
       {!loading && authorizing && (
         <div className="apps-message" role="status">
           <ArrowUpRight />
@@ -502,7 +421,24 @@ export function Apps({ act, room, busy, open }) {
                 <ShieldCheck />
                 What Rally can do
               </h3>
-              <p>{(permissions[selected.slug] || connectionOnly).detail}</p>
+              <p>{(permissions[selected.slug] || privateReads).detail}</p>
+              {example && (
+                <div className="apps-example">
+                  <small>Try in private agent chat</small>
+                  <span>“{example}”</span>
+                  {canTry && (
+                    <button
+                      className="outline"
+                      type="button"
+                      disabled={disabled || !ready}
+                      onClick={() => askPrivately(example)}
+                    >
+                      <LockKeyhole />
+                      Ask privately
+                    </button>
+                  )}
+                </div>
+              )}
               {['telegram', 'discord', 'whatsapp'].includes(selected.slug) && (
                 <div className="pair-cta">
                   <h3>
@@ -525,13 +461,7 @@ export function Apps({ act, room, busy, open }) {
                   )}
                 </div>
               )}
-              {selected.slug === 'googlecalendar' && (
-                <button className="outline" type="button" onClick={() => go('Group access')}>
-                  Group access
-                  <ChevronRight />
-                </button>
-              )}
-              {!preview && selected.connectable !== false && (
+              {!canTry && !preview && selected.connectable !== false && (
                 <small className="apps-note">
                   Review the provider’s requested permissions before connecting.
                 </small>
@@ -555,7 +485,23 @@ export function Apps({ act, room, busy, open }) {
                 </h3>
               )}
               <div className="apps-grid">{results.slice(0, count).map(card)}</div>
-              {!results.length && filter && (
+              {linqSearch && (
+                <div className="pair-cta">
+                  <h3>
+                    <MessageCircle />
+                    iMessage via Linq
+                  </h3>
+                  {room?.admin ? (
+                    <button className="outline" type="button" onClick={() => open('pair', 'linq')}>
+                      Pair iMessage chat
+                      <ChevronRight />
+                    </button>
+                  ) : (
+                    <small>Open a group you own to pair a chat.</small>
+                  )}
+                </div>
+              )}
+              {!results.length && filter && !linqSearch && (
                 <Empty icon={SearchX} title="No matching apps">
                   <small>Try another name or clear the search.</small>
                 </Empty>
@@ -589,8 +535,16 @@ export function Apps({ act, room, busy, open }) {
                 return (
                   <div key={account.id} className="apps-account">
                     <div className="apps-feature">
-                      <AppIcon app={app} />
-                      <AppName app={app} />
+                      <button
+                        className="connected-details"
+                        type="button"
+                        aria-label={'About ' + app.name}
+                        onClick={() => go('Browse', app.slug)}
+                        disabled={!index.all.some((item) => item.slug === app.slug)}
+                      >
+                        <AppIcon app={app} />
+                        <AppName app={app} />
+                      </button>
                       <span className="apps-linked">
                         <Check />
                         Connected
@@ -652,7 +606,6 @@ export function Apps({ act, room, busy, open }) {
               </Empty>
             )
           ))}
-        {tab === 'Group access' && accessPanel()}
       </div>
     </div>
   )

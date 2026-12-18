@@ -32,9 +32,6 @@ dialog[aria-label='Connected apps'] h2 {
 .apps-search,
 .apps-feature,
 .apps-message,
-.apps-access label,
-.apps-private,
-.apps-needs,
 .apps-confirm > div,
 .toolkit-card,
 .toolkit-open {
@@ -187,8 +184,7 @@ dialog[aria-label='Connected apps'] h2 {
 }
 
 .toolkit-card,
-.apps-account,
-.apps-permission {
+.apps-account {
   padding: 14px;
   min-width: 0;
   border: 1px solid var(--border);
@@ -223,66 +219,6 @@ dialog[aria-label='Connected apps'] h2 {
   margin-left: auto;
   width: 15px;
   color: var(--quiet);
-}
-
-.toolkit-icon {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  font-weight: 660;
-  font-size: 18px;
-  color: var(--app-ink);
-  background: color-mix(in srgb, var(--app-ink) 11%, var(--card));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-ink) 8%, transparent);
-}
-
-.toolkit-icon svg.lucide {
-  width: 21px;
-  height: 21px;
-  stroke-width: 2;
-}
-
-.tone-red {
-  --app-ink: #fb8e7c;
-}
-.tone-blue {
-  --app-ink: #83b9ff;
-}
-.tone-green {
-  --app-ink: #58d7a3;
-}
-.tone-violet {
-  --app-ink: #afa3ff;
-}
-.tone-ochre {
-  --app-ink: #f0bf6a;
-}
-.tone-plum {
-  --app-ink: #ea8ed3;
-}
-.tone-ink {
-  --app-ink: var(--ink);
-}
-[data-theme='light'] .tone-red {
-  --app-ink: #cf4233;
-}
-[data-theme='light'] .tone-blue {
-  --app-ink: #206adf;
-}
-[data-theme='light'] .tone-green {
-  --app-ink: #0a8859;
-}
-[data-theme='light'] .tone-violet {
-  --app-ink: #6459db;
-}
-[data-theme='light'] .tone-ochre {
-  --app-ink: #a56a11;
-}
-[data-theme='light'] .tone-plum {
-  --app-ink: #9c3d8d;
 }
 
 .toolkit-label {
@@ -382,8 +318,7 @@ dialog[aria-label='Connected apps'] h2 {
   overflow-wrap: anywhere;
 }
 
-.apps-detail p,
-.apps-permission p {
+.apps-detail p {
   margin: 8px 0 13px;
   max-width: 62ch;
   line-height: 1.65;
@@ -411,76 +346,16 @@ dialog[aria-label='Connected apps'] h2 {
   gap: 8px;
 }
 
-.apps-permission label {
-  margin: 0;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.apps-permission label span:nth-child(2) {
-  flex: 1;
-}
-
-.apps-permission input[type='checkbox'] {
-  position: relative;
-  width: 42px;
-  height: 25px;
-  appearance: none;
-  background: var(--field-border);
-  padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 30px;
-  cursor: pointer;
-}
-
-.apps-permission input::before {
-  content: '';
-  display: block;
-  background: white;
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px #0002;
-  transition: transform 0.18s;
-}
-
-.apps-permission input:checked {
-  background: #18845c;
-}
-
-.apps-permission input:checked::before {
-  transform: translateX(17px);
-}
-
-.apps-permission input:disabled {
-  cursor: not-allowed;
-  opacity: 0.58;
-}
-
-.apps-permission input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
-}
-
-.apps-needs {
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.apps-private {
-  margin-top: 14px;
-}
-
-.apps-private small {
+.apps-message.apps-privacy {
+  background: transparent;
   color: var(--secondary);
-  max-width: 60ch;
+  padding: 4px 0;
+  gap: 7px;
 }
-
+.apps-privacy svg.lucide {
+  width: 15px;
+  height: 15px;
+}
 .apps-note {
   padding-top: 17px;
 }
@@ -559,4 +434,40 @@ dialog[aria-label='Connected apps'] h2 {
   padding-top: 2px;
   border-top: 1px solid var(--border);
   margin-top: 24px;
+}
+.apps-example {
+  border-radius: 14px;
+  padding: 18px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.apps-example small {
+  color: var(--muted);
+}
+.apps-example span {
+  line-height: 1.55;
+}
+.apps-example button {
+  margin-top: 5px;
+}
+.apps-account .connected-details {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.apps-account .connected-details:hover strong {
+  color: var(--accent);
+}
+@media (max-width: 695px) {
+  .apps-account .connected-details {
+    flex-basis: 100%;
+  }
 }

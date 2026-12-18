@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Check, ExternalLink, FileText, Reply, Smile, X } from 'lucide-react'
-import { Bot, Portrait, hashName } from './avatars'
+import { ExternalLink, FileText, Reply, Smile, X } from 'lucide-react'
+import { Bot, Portrait } from './avatars'
+import { platformLabel } from './Groups'
 
 export function Quote({ post, cancel, jump }) {
   return (
@@ -29,12 +30,13 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl 
     const compact =
       !showDay &&
       !m.bot &&
+      !prev.bot &&
       prev.actor === m.actor &&
       m.time - prev.time < 180000 &&
       !m.sample &&
       m.platform === prev.platform
     const person = people.get(m.actor)
-    const colorIndex = hashName(m.author) % 6
+    const sentAt = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     const label = mine ? 'You' : m.bot ? 'Rally' : m.author
     return (
       <React.Fragment key={m.id}>
@@ -64,13 +66,14 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl 
                 ))}
             </div>
           )}
-          <div className="bubble">
+          <div className="bubble" title={compact ? sentAt : undefined}>
             {!compact && !mine && (
-              <div className={'author tone-' + colorIndex}>
+              <div className="author">
                 <b>{label}</b>
                 {m.bot && <em>Agent</em>}
-                {m.platform && m.platform !== 'web' && <em>{m.platform}</em>}
+                {m.platform && m.platform !== 'web' && <em>{platformLabel(m.platform)}</em>}
                 {m.sample && <em>Sample</em>}
+                <time dateTime={date.toISOString()}>{sentAt}</time>
                 {m.url && safeUrl(m.url) && (
                   <a
                     className="row"
@@ -98,16 +101,15 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl 
               </a>
             ))}
             <p>
-              <span>
-                <Rich text={m.text} />
-              </span>
-              <span className="message-status">
-                <time dateTime={date.toISOString()}>
-                  {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-                </time>
-                {mine && <Check aria-label="Sent" />}
-              </span>
+              <Rich text={m.text} />
             </p>
+            {mine && (
+              <div className="message-status">
+                <time aria-label={'Sent ' + sentAt} dateTime={date.toISOString()}>
+                  {sentAt}
+                </time>
+              </div>
+            )}
           </div>
           {!direct && (
             <button

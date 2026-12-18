@@ -9,7 +9,7 @@ const shortTime = (time) =>
     today(time) ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' },
   )
 
-export function Groups({ data, select }) {
+export function Groups({ data, select, working }) {
   const [query, setQuery] = useState('')
   const rooms = data.groups
     .filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -42,7 +42,7 @@ export function Groups({ data, select }) {
           const sender = m?.actor === data.me.id ? 'You' : m?.bot ? 'Rally' : m?.author
           return (
             <button key={g.id} aria-current={data.room?.id === g.id} onClick={() => select(g.id)}>
-              <RoomIcon room={g} />
+              <RoomIcon room={g} working={working && g.id === data.room?.id} />
               <span className="group-line">
                 <span className="group-ident">
                   <b>{g.name}</b>
@@ -114,6 +114,52 @@ export function WhatsAppGuide({ status }) {
         >
           Meta’s setup guide <ExternalLink />
         </a>
+      </details>
+    </div>
+  )
+}
+
+export function platformLabel(platform) {
+  const labels = { telegram: 'Telegram', discord: 'Discord', whatsapp: 'WhatsApp', linq: 'iMessage via Linq' }
+  return labels[platform] || platform
+}
+
+export function LinqGuide({ status }) {
+  const ready = !!status?.configured
+  return (
+    <div className="wa-guide linq-guide">
+      <strong>
+        <MessageCircle />
+        iMessage via Linq
+      </strong>
+      <p>Add your Linq number to an iMessage group. Ask everyone before pairing it with Rally.</p>
+      <div className="wa-state">
+        <Settings2 />
+        {ready ? 'Server settings supplied · connection unverified' : 'Server setup needed'}
+      </div>
+      <details open={!ready}>
+        <summary>Setup instructions</summary>
+        <ol>
+          <li>
+            On the server, configure the Linq API token, webhook secret, Linq number in E.164 format, and a
+            comma-separated list of authorized sender handles. Restart Rally after saving.
+            {!!status?.missing?.length && (
+              <div className="missing-keys">
+                {status.missing.map((key) => (
+                  <code key={key}>{key}</code>
+                ))}
+              </div>
+            )}
+          </li>
+          <li>
+            Subscribe to signed <code>message.received</code> events on the public HTTPS webhook at{' '}
+            <code>/hooks/linq?version=2026-02-03</code>.
+          </li>
+          <li>
+            An authorized sender posts <code>/pair CODE</code> in the iMessage group. Start requests with{' '}
+            <strong>@Rally</strong>.
+          </li>
+        </ol>
       </details>
     </div>
   )

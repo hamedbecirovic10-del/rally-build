@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Activity,
   ArrowRight,
+  ArrowUp,
   Camera,
   AtSign,
   BookOpen,
@@ -37,8 +38,8 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { Bot, Portrait, RoomIcon } from './avatars'
-import { Groups, WhatsAppGuide } from './Groups'
+import { Bot, Portrait, RoomIcon, agentPalette } from './avatars'
+import { Groups, WhatsAppGuide, LinqGuide, platformLabel } from './Groups'
 import { Thread, Quote, EmojiButton } from './Thread'
 import { PhotoEditor } from './PhotoEditor'
 import { Apps } from './Apps'
@@ -489,7 +490,7 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
         <div className="messages">
           {!messages.length && !p?.id && !direct && (
             <div className="welcome">
-              <Bot variant={r.avatar} size={66} />
+              <Bot variant={r.avatar} size={66} mood={pending ? 'thinking' : 'idle'} />
               <h1>Welcome to {r.name}</h1>
               <p>
                 Bring your group together here. Mention <mark>@Rally</mark> to turn a conversation into a
@@ -515,7 +516,7 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
           )}
           {direct && !messages.length && (
             <div className="welcome">
-              <Bot variant={r.avatar} size={62} />
+              <Bot variant={r.avatar} size={62} mood={pending ? 'thinking' : 'idle'} />
               <h1>Private with Rally</h1>
               <p>
                 Tell Rally what works for you in {r.name}. The group can see a shared plan while your private
@@ -561,7 +562,7 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
             </div>
           )}
           {pending && (
-            <div className="row muted thinking">
+            <div className="row muted thinking" role="status">
               <Bot variant={r.avatar} size={30} mood="thinking" />
               Rally is working…
             </div>
@@ -612,7 +613,7 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
             />
             <EmojiButton composer={composer} text={text} setText={setText} />
             <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
-              {pending ? <Spin /> : <Send />}
+              <ArrowUp aria-hidden="true" />
             </button>
           </form>
           <div className="caption">
@@ -784,13 +785,15 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
             )}
           </header>
           {!r.channels.length && (
-            <small>{r.admin ? 'Connect Telegram, Discord or WhatsApp.' : 'No chats paired.'}</small>
+            <small>
+              {r.admin ? 'Connect Telegram, Discord, WhatsApp or iMessage via Linq.' : 'No chats paired.'}
+            </small>
           )}
           {r.channels.map((c) => (
             <div key={c.id} className="row spread channel">
               <div>
                 <b>{c.title}</b>
-                <small>{c.platform}</small>
+                <small className="platform-name">{platformLabel(c.platform)}</small>
                 {typeof c.history === 'string' && c.history && <small className="report">{c.history}</small>}
               </div>
               {r.admin && (
@@ -887,6 +890,8 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
     )
   if (kind === 'invite' || kind === 'pair') {
     const invite = kind === 'invite'
+    const setupNeeded =
+      !invite && (platform === 'whatsapp' || platform === 'linq') && !r[platform]?.configured
     return (
       <>
         <p className="muted">
@@ -901,17 +906,19 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
             {!invite && (
               <label>
                 Platform
-                <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                <select disabled={busy} value={platform} onChange={(e) => setPlatform(e.target.value)}>
                   <option value="telegram">Telegram</option>
                   <option value="discord">Discord</option>
                   <option value="whatsapp">WhatsApp</option>
+                  <option value="linq">iMessage via Linq</option>
                 </select>
               </label>
             )}
             {!invite && platform === 'whatsapp' && <WhatsAppGuide status={r.whatsapp} />}
+            {!invite && platform === 'linq' && <LinqGuide status={r.linq} />}
             <button
               className="primary full"
-              disabled={busy || (!invite && platform === 'whatsapp' && !r.whatsapp?.configured)}
+              disabled={busy || setupNeeded}
               onClick={async () => {
                 const res = await act(kind, invite ? {} : { platform })
                 if (res)
@@ -925,8 +932,8 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
           <>
             {!invite && (
               <p>
-                Ask an authorized sender to post this command in the selected{' '}
-                {platform === 'whatsapp' ? 'WhatsApp' : platform} group within ten minutes.
+                Ask an authorized sender to post this command in the selected {platformLabel(platform)} group
+                within ten minutes.
               </p>
             )}
             <div className="row">
@@ -993,7 +1000,20 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
         </button>
       </>
     )
-  if (kind === 'apps') return <Apps room={r} act={act} busy={busy} open={open} />
+  if (kind === 'apps')
+    return (
+      <Apps
+        room={r}
+        act={act}
+        busy={busy}
+        open={open}
+        askPrivately={(text) => {
+          setDirect(true)
+          close()
+          void act('send', { text, private: true, nonce: crypto.randomUUID() })
+        }}
+      />
+    )
   if (kind === 'unpair')
     return (
       <>
@@ -1136,6 +1156,9 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     }
     setTarget(null)
   }, [target])
+  // Local agent activity belongs to exactly one account, room and chat.
+  const localWork = busy?.agent && busy.actor === data.me.id && busy.room === r?.id && busy.private === direct
+  const working = !!localWork || (!direct && r?.working === true)
   const props = {
     data,
     room: r,
@@ -1145,7 +1168,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     jump,
     direct,
     setDirect,
-    pending: busy === 'send',
+    pending: working,
     close,
   }
   const errorNode = error && (
@@ -1157,7 +1180,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     </div>
   )
   return (
-    <main className={'workspace' + (menu ? ' menu-open' : '') + (r && rail ? ' rail-open' : '')}>
+    <main
+      className={'workspace' + (menu ? ' menu-open' : '') + (r && rail ? ' rail-open' : '')}
+      data-bot={r?.avatar}
+      style={agentPalette(r?.avatar)}
+    >
       <nav className="sidebar">
         <div className="row spread">
           <Brand />
@@ -1177,6 +1204,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
         </div>
         <Groups
           data={data}
+          working={working && !direct}
           select={(id) => {
             setDirect(false)
             setMenu(false)
@@ -1224,7 +1252,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
                 aria-label={'Group info for ' + r.name}
                 onClick={() => open('members')}
               >
-                <RoomIcon room={r} size={42} />
+                <RoomIcon room={r} size={42} working={working} />
                 <span className="heading-copy">
                   <b>
                     {r.name}
@@ -1256,7 +1284,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
                   <UserPlus />
                 </Icon>
                 <Icon label="Agent panel" aria-expanded={rail} onClick={() => setRail(!rail)}>
-                  <Bot variant={r.avatar} size={26} />
+                  <Bot variant={r.avatar} size={26} mood={working ? 'thinking' : 'idle'} />
                   <PanelRight />
                 </Icon>
               </div>
@@ -1310,7 +1338,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
 
 function App() {
   const [data, setData] = useState(null),
-    [busy, setBusy] = useState(''),
+    [busy, setBusy] = useState(null),
     [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
   const current = useRef(new URLSearchParams(location.search).get('room') || ''),
@@ -1365,7 +1393,12 @@ function App() {
     if (!silent && writing.current) return
     if (!silent) {
       writing.current = true
-      setBusy(action)
+      setBusy({
+        actor: data.me.id,
+        room: data.room?.id,
+        private: !!fields.private,
+        agent: action === 'send' && (fields.private || /(?:^|\s)@rally(?=[\s,.!?:]|$)/i.test(fields.text)),
+      })
       setError('')
     }
     const uid = data.me.id,
@@ -1388,7 +1421,7 @@ function App() {
       if (uid === session.current) setError(err.message)
     } finally {
       if (!silent) {
-        setBusy('')
+        setBusy(null)
         writing.current = false
       }
     }
@@ -1408,7 +1441,7 @@ function App() {
       )}
       {!data ? (
         <div className="loading">
-          <Bot size={64} mood="thinking" />
+          <Bot size={64} />
         </div>
       ) : !data.me ? (
         <Auth onSuccess={() => refresh()} />

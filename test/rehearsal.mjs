@@ -157,7 +157,14 @@ try {
   await wait(2100)
   await page.getByLabel('Search apps').pressSequentially('Google', { delay: film ? 130 : 4 })
   await wait(1200)
-  await page.getByRole('tab', { name: 'Group access' }).click()
+  assert.equal(await page.getByRole('tab', { name: 'Group access' }).count(), 0)
+  assert.equal(await page.getByRole('tab', { name: 'Connected' }).count(), 1)
+  await page.waitForFunction(() => {
+    const cards = [...document.querySelectorAll('[data-app]')]
+    return cards.length > 20 && cards.every((card) => card.querySelector('.app-mark img')?.naturalWidth > 0)
+  })
+  await click('About Google Drive')
+  await page.getByText('What Rally can do', { exact: true }).waitFor()
   await wait(1900)
   await page.keyboard.press('Escape')
   await wait(1900)

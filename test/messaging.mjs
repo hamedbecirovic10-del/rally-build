@@ -19,19 +19,31 @@ const browser = useWebkit
 async function run(connected = false) {
   const directory = mkdtempSync(join(tmpdir(), 'rally-profile-'))
   const accounts = new Set(['gmail', 'googlecalendar'])
+  let sessions = 0
+  let owner
   const appTransport = async (target, opts) => {
     const u = new URL(target)
     assert.equal(u.host, 'backend.composio.dev')
-    if (u.pathname.endsWith('/session')) return Response.json({ session_id: 'demo' })
-    if (u.pathname.endsWith('/toolkits'))
-      return Response.json({
-        items: [
-          { slug: 'googlecalendar' },
-          { slug: 'gmail' },
-          { slug: 'github' },
-          { slug: '_1password', name: '1Password' },
-        ],
-      })
+    if (u.pathname.endsWith('/tools/execute/proxy')) {
+      const { connected_account_id, endpoint } = JSON.parse(opts.body)
+      assert.equal(connected_account_id, 'gmail')
+      assert.match(endpoint, /messagesUnread/)
+      return Response.json({ status: 200, data: { messagesUnread: 395 } })
+    }
+    if (u.pathname.endsWith('/session')) {
+      sessions++
+      return Response.json({ session_id: 'demo' })
+    }
+    if (u.pathname.endsWith('/toolkits')) {
+      const items = [
+        { slug: 'googlecalendar', name: 'Google Calendar' },
+        { slug: 'gmail', name: 'Gmail' },
+        { slug: 'github', name: 'GitHub' },
+        { slug: '_1password', name: '1Password' },
+      ]
+      const requested = u.searchParams.get('toolkits')
+      return Response.json({ items: requested ? items.filter((item) => item.slug === requested) : items })
+    }
     if (u.pathname.endsWith('/link'))
       return Response.json({ redirect_url: 'https://connect.composio.dev/link/fixture' })
     if (opts.method === 'DELETE') {
@@ -40,13 +52,19 @@ async function run(connected = false) {
       return Response.json({ success: true })
     }
     assert(u.pathname.endsWith('/connected_accounts'))
+    const queried = u.searchParams.get('user_ids')
+    assert.match(queried, /^rally_[a-f0-9]{64}$/)
+    owner ??= queried
+    assert.equal(queried, owner)
     return Response.json({
-      items: [...accounts].map((slug) => ({
-        id: slug,
-        status: 'ACTIVE',
-        toolkit: { slug },
-        user_id: u.searchParams.get('user_ids'),
-      })),
+      items: [...accounts]
+        .map((slug) => ({
+          id: slug,
+          status: 'ACTIVE',
+          toolkit: { slug },
+          user_id: queried,
+        }))
+        .concat({ id: 'foreign', status: 'ACTIVE', toolkit: { slug: 'github' }, user_id: 'other' }),
     })
   }
   const server = application({
@@ -64,6 +82,70 @@ async function run(connected = false) {
   const btn = (name, p = page) => p.getByRole('button', { name, exact: true }).first()
   const press = (name, p = page) => btn(name, p).click()
   const tab = (name, p = page) => p.getByRole('tab', { name, exact: true }).click()
+  const directoryChecks = async (p) => {
+    const tabs = p.getByRole('tab')
+    assert.equal(await tabs.count(), 2)
+    assert.equal(await p.getByRole('tab', { name: 'Browse' }).count(), 1)
+    assert.equal(await p.getByRole('tab', { name: 'Connected' }).count(), 1)
+    assert.equal(await p.getByRole('tab', { name: 'Group access' }).count(), 0)
+    for (const slug of ['gmail', 'googlecalendar', 'github']) {
+      const selector = '[data-app="' + slug + '"] .app-mark img'
+      await p.waitForFunction((selector) => {
+        const image = document.querySelector(selector)
+        return image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0
+      }, selector)
+      assert.equal(await p.locator(selector).getAttribute('src'), '/assets/logos/' + slug + '.png')
+    }
+  }
+  const workspaceChecks = async (p) => {
+    await p.locator('.heading .room-icon .bot').waitFor()
+    const style = await p.evaluate(() => {
+      const room = getComputedStyle(document.querySelector('.heading .room-icon'))
+      const panel = document.querySelector('.conversation')
+      return {
+        wallpaper: getComputedStyle(panel).backgroundImage,
+        overlay: getComputedStyle(panel, '::before').backgroundImage,
+        backing: room.backgroundColor,
+        shadow: room.boxShadow,
+        botFilter: getComputedStyle(document.querySelector('.heading .room-icon .bot')).filter,
+      }
+    })
+    assert.equal(style.wallpaper, 'none')
+    assert.equal(style.overlay, 'none')
+    assert.match(style.backing, /^(transparent|rgba\(0, 0, 0, 0\))$/)
+    assert.equal(style.shadow, 'none')
+    assert.equal(style.botFilter, 'none')
+    await p.locator('.composer .send .lucide-arrow-up').waitFor()
+  }
+  // Hold a real outgoing request at the browser boundary. Release it to the local
+  // server only after the transient UI has been inspected, even on failure.
+  const duringSend = async (label, text, inspect) => {
+    const box = page.getByLabel(label, { exact: true })
+    const gate = Promise.withResolvers()
+    const path = '**/api/send'
+    await page.route(
+      path,
+      async (route) => {
+        await gate.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await box.fill(text)
+    const request = page.waitForRequest(path)
+    await press('Send message')
+    await request
+    const response = page.waitForResponse(path)
+    try {
+      await page.waitForFunction(() => document.querySelector('.composer .send').disabled)
+      await inspect()
+    } finally {
+      gate.resolve()
+      assert((await response).ok())
+    }
+    await page.waitForFunction(() => !document.querySelector('.composer textarea').value)
+    await page.locator('.thinking').waitFor({ state: 'hidden' })
+  }
   const snap = async (name, p = page) => {
     await p.screenshot({ path: 'qa/' + (useWebkit ? 'webkit-' : '') + name + '.png' })
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Overflow on ' + name)
@@ -123,34 +205,45 @@ async function run(connected = false) {
     if (connected) {
       await press('Connected apps')
       await btn('Connect GitHub').waitFor()
-      await tab('Group access')
-      const consent = page.getByRole('checkbox', { name: 'Allow calendar access for this group' })
-      await consent.click()
-      await page.getByText('Availability checks enabled', { exact: false }).first().waitFor()
-      assert(await consent.isChecked())
+      await directoryChecks(page)
+      assert.equal(sessions, 0, 'Browsing should not start authorization')
+      await tab('Connected')
+      assert.equal(await btn('Disconnect GitHub').count(), 0, 'Foreign accounts must be filtered out')
+      await press('About Gmail')
+      await press('Ask privately')
+      await page.getByText('Unread inbox messages · 395', { exact: true }).waitFor()
+      await press('Group chat')
+      assert.doesNotMatch(await page.locator('.messages').innerText(), /395|Gmail/)
+      await press('Connected apps')
+      await btn('Connect GitHub').waitFor()
       await tab('Connected')
       await press('Disconnect Gmail')
+      await press('Cancel')
+      assert(accounts.has('gmail'))
+      await press('Disconnect Gmail')
       await press('Confirm disconnect')
-      await btn('Disconnect Gmail').waitFor({ state: 'hidden' })
+      await page.locator('.apps-account').filter({ hasText: 'Gmail' }).waitFor({ state: 'detached' })
       assert(!accounts.has('gmail'))
-      assert((await api(page, 'state')).room.calendar)
       await press('Disconnect Google Calendar')
       await press('Confirm disconnect')
-      await btn('Disconnect Google Calendar').waitFor({ state: 'hidden' })
-      assert(!(await api(page, 'state')).room.calendar)
+      await page
+        .locator('.apps-account')
+        .filter({ hasText: 'Google Calendar' })
+        .waitFor({ state: 'detached' })
+      assert(!accounts.has('googlecalendar'))
       await tab('Browse')
       const popup = page.waitForEvent('popup')
       await press('Connect GitHub')
       const win = await popup
       await win.waitForURL('https://connect.composio.dev/link/fixture')
+      assert.equal(sessions, 1)
       await win.close()
-      console.log(
-        'Verified account scope, calendar consent, revocation and OAuth handoff using local responses',
-      )
+      console.log('Verified account scope, disconnect confirmation and OAuth handoff using local responses')
       return
     }
     await press('Connected apps')
     await page.getByText('Directory preview', { exact: true }).waitFor()
+    await directoryChecks(page)
     await snap('apps')
     await page.getByLabel('Search apps').fill('google drive')
     await press('About Google Drive')
@@ -159,9 +252,8 @@ async function run(connected = false) {
     await page.getByLabel('Search apps').fill('1password')
     await page.locator('[data-app="_1password"]').waitFor()
     await tab('Connected')
-    await tab('Group access')
-    assert(await page.getByRole('checkbox', { name: 'Allow calendar access for this group' }).isDisabled())
-    await snap('permissions')
+    await page.getByText('No connected accounts', { exact: true }).waitFor()
+    await snap('apps-connected')
     await tab('Browse')
     await page.getByLabel('Search apps').fill('whatsapp')
     await press('About WhatsApp')
@@ -169,7 +261,19 @@ async function run(connected = false) {
     assert.equal(await page.locator('dialog select').inputValue(), 'whatsapp')
     assert(await btn('Generate pairing code').isDisabled())
     await snap('whatsapp')
+    const platforms = page.locator('dialog select')
+    await platforms.selectOption('linq')
+    assert.equal(await platforms.locator('option:checked').textContent(), 'iMessage via Linq')
+    await page.locator('.linq-guide').getByText('Server setup needed').waitFor()
+    const setup = await page.locator('.linq-guide').innerText()
+    assert.match(setup, /LINQ_WEBHOOK_SECRET/)
+    assert.match(setup, /message\.received/)
+    assert.match(setup, /\/hooks\/linq\?version=2026-02-03/)
+    assert(await btn('Generate pairing code').isDisabled())
+    await snap('linq')
     await page.keyboard.press('Escape')
+    await workspaceChecks(page)
+    await workspaceChecks(mobile)
     await press('Edit profile photo')
     await page
       .getByTestId('photo-input')
@@ -177,6 +281,7 @@ async function run(connected = false) {
     await page.getByRole('alert').waitFor()
     await crop(page, 'photo-editor')
     await page.locator('.profile img').waitFor()
+    await page.waitForFunction(() => document.querySelector('.profile img')?.naturalWidth === 256)
     await page.locator('.heading').click()
     await press('Edit group photo')
     await crop(page, 'room-editor')
@@ -190,7 +295,10 @@ async function run(connected = false) {
     await press('Open navigation', mobile)
     await press('Edit profile photo', mobile)
     await crop(mobile, 'photo-mobile')
-    await send(page, 'How about dinner after our pitch?')
+    await duringSend('Group message', 'How about dinner after our pitch?', async () => {
+      assert.equal(await page.locator('.bot-thinking').count(), 0)
+    })
+    await page.locator('.mine .bubble').getByText('How about dinner after our pitch?').waitFor()
     await press('Reply to Hamed', mobile)
     await send(mobile, 'Sounds good. I have to leave by 20:00.')
     await page.locator('.theirs .user-photo').waitFor()
@@ -207,11 +315,13 @@ async function run(connected = false) {
     await press('Agent panel', mobile)
     await press('Connected apps', mobile)
     await mobile.getByText('Directory preview', { exact: true }).waitFor()
+    await directoryChecks(mobile)
     await snap('apps-mobile', mobile)
     await mobile.keyboard.press('Escape')
     await press('Switch to light mode')
     await press('Apps')
     await page.getByText('Directory preview', { exact: true }).waitFor()
+    await directoryChecks(page)
     await snap('apps-light')
     await page.keyboard.press('Escape')
     await press('Edit profile photo')
@@ -221,11 +331,72 @@ async function run(connected = false) {
     await press('Edit group photo')
     await press('Remove photo')
     await mobile.locator('.heading img').waitFor({ state: 'detached' })
+    await workspaceChecks(page)
+    const colors = async () =>
+      page.evaluate(() => {
+        const bubble = document.querySelector('.mine .bubble')
+        return {
+          fill: getComputedStyle(bubble).backgroundColor,
+          corners: getComputedStyle(bubble).borderTopLeftRadius,
+          tail: getComputedStyle(bubble, '::before').clipPath,
+          accent: getComputedStyle(document.querySelector('.agent h2')).color,
+        }
+      })
+    const first = await colors()
+    assert.equal(first.tail, 'none')
+    assert(parseFloat(first.corners) >= 16)
     await page.getByLabel('Search groups').fill('summer')
     assert.equal(await page.locator('.groups button').count(), 1)
     await page.locator('.groups button').click()
     await page.locator('.heading').getByText('Summer trip').waitFor()
     assert.equal(await page.locator('.message').count(), 0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await duringSend('Group message', 'Please @Rally remember our flight is on Friday.', async () => {
+      const robot = page.locator('.thinking .bot-thinking')
+      await robot.waitFor()
+      await page.waitForFunction(() => {
+        const bot = document.querySelector('.thinking .bot-thinking')
+        return (
+          bot &&
+          getComputedStyle(bot).animationName === 'rally-hop' &&
+          bot.getAnimations().some((a) => a.playState === 'running')
+        )
+      })
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.waitForFunction(
+        () => getComputedStyle(document.querySelector('.thinking .bot-thinking')).animationName === 'none',
+      )
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await press('Private agent chat')
+      assert.equal(await page.locator('.bot-thinking').count(), 0)
+      await press('Group chat')
+      await robot.waitFor()
+    })
+    await page.locator('.from-agent .bubble').first().waitFor()
+    const second = await colors()
+    assert.notEqual(first.fill, second.fill)
+    assert.notEqual(first.accent, second.accent)
+    const mention = await page
+      .locator('.mine mark')
+      .first()
+      .evaluate((el) => getComputedStyle(el).color)
+    assert.equal(mention, second.accent)
+    const agentFill = await page
+      .locator('.from-agent .bubble')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor)
+    assert.match(agentFill, /^(transparent|rgba\(0, 0, 0, 0\))$/)
+    await snap('chat-light')
+    await press('Private agent chat')
+    await duringSend('Private message', 'My max is €16. Keep this private.', async () => {
+      await page.locator('.thinking .bot-thinking').waitFor()
+      assert.equal(await page.locator('.groups .bot-thinking').count(), 0)
+      await press('Group chat')
+      assert.equal(await page.locator('.bot-thinking').count(), 0)
+      await press('Private agent chat')
+    })
+    await press('Group chat')
+    assert.doesNotMatch(await page.locator('.messages').innerText(), /€16/)
   } catch (e) {
     await page.screenshot({ path: 'qa/messaging-failed.png' })
     await mobile.screenshot({ path: 'qa/mobile-failed.png' })
