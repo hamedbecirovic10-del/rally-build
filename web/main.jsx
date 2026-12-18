@@ -4,7 +4,7 @@ import {
   Activity, ArrowRight, ArrowUp, AtSign, BookOpen, Cable, CalendarDays, Check,
   CheckCircle2, ChevronDown, ChevronRight, Circle, Clock3, Copy, ExternalLink, FileText,
   FlaskConical, Globe, KeyRound, LayoutGrid, Link2, ListChecks, LoaderCircle, LockKeyhole,
-  LogOut, Menu, MessagesSquare, PanelRight, Plus, Search, Send,
+  LogOut, Menu, MessagesSquare, Moon, PanelRight, Plus, Search, Send, Sun,
   Trash2, UserPlus, Users, X,
 } from 'lucide-react'
 import { Bot, Portrait } from './avatars'
@@ -39,6 +39,41 @@ function Rich({text=''}) {
 function Icon({label,children, className='', ...props}) {
   return <button className={'icon '+className} title={label} aria-label={label} type="button" {...props}>{children}</button>
 }
+function ThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme)
+  const dark = theme === 'dark'
+  const next = dark ? 'light' : 'dark'
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="color-scheme"]').content = theme
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#191a1d' : '#ffffff'
+  }, [theme, dark])
+
+  useEffect(() => {
+    function sync(event) {
+      if (event.key === 'rally.theme' || event.key === null) {
+        setTheme(event.newValue === 'light' ? 'light' : 'dark')
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+
+  function toggle() {
+    setTheme(next)
+    try {
+      localStorage.setItem('rally.theme', next)
+    } catch {
+      // The selected theme still applies for this page when storage is disabled.
+    }
+  }
+
+  return <Icon className="theme-toggle" data-testid="theme-toggle" label={'Switch to '+next+' mode'} onClick={toggle}>
+    {dark ? <Sun aria-hidden="true"/> : <Moon aria-hidden="true"/>}
+  </Icon>
+}
+
 function Brand(){ return <div className="brand"><Bot size={34}/>Rally</div> }
 function Spin(){ return <LoaderCircle className="spin"/> }
 function Modal({title,close,children}) {
@@ -57,7 +92,7 @@ function Auth({onSuccess}) {
     catch (err) {setError(err.message)} finally {setBusy(false)}
   }
   return <main className="auth">
-    <article><Brand/><form onSubmit={submit}>
+    <article><Brand/><ThemeToggle/><form onSubmit={submit}>
       <h1>{signup?'Create your account':'Welcome back'}</h1>
       <p>{joinCode()?'Your group invite is ready. Sign in or create an account to join.':'Plan together. Keep personal details private.'}</p>
       {signup && <label>Display name<input autoComplete="name" name="name" placeholder="Your name" required maxLength={48}/></label>}
@@ -183,7 +218,7 @@ function Chat({room:r, data, act, busy, pending, open, direct, setDirect, jump})
           onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
         <button className="send" disabled={busy||!text.trim()} aria-label="Send message">{pending?<Spin/>:<ArrowUp/>}</button>
       </form>
-      <div className="caption">{direct?'Private chat · '+r.name:'Visible to your group'+(r.channels.length?' and paired chats':'')}</div>
+      <div className="caption">{direct?'Private chat · '+r.name:r.channels.length?'Visible to your group · No automatic forwarding to paired chats':'Visible to your group'}</div>
     </div></div>
   </div>
 }
@@ -360,10 +395,11 @@ function Workspace({data,act,switchRoom,busy,error,clearError}) {
           <button aria-pressed={direct} onClick={()=>setDirect(true)}><LockKeyhole/>Private agent chat</button>
         </div>
         <div className="row tools">
+          <ThemeToggle/>
           {data.demo&&r.admin&&<Icon label="Try a sample" onClick={()=>open('demo')}><FlaskConical/></Icon>}
           <Icon label="Invite people" onClick={()=>open('invite')}><UserPlus/></Icon>
           <Icon label="Agent panel" aria-expanded={rail} onClick={()=>setRail(!rail)}><Bot variant={r.avatar} size={26}/><PanelRight/></Icon>
-        </div></>:<span>My workspace</span>}
+        </div></>:<><span>My workspace</span><ThemeToggle/></>}
       </header>
       {!modal&&errorNode}
       {r?<Chat {...props} key={r.id+String(direct)}/>:<div className="welcome no-room">

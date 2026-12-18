@@ -53,7 +53,7 @@ export function Bot({ variant = 0, size = 30, mood = 'idle', className = '' }) {
       <path d={friend.shell}/>
       <path fill={dark} d={friend.trim}/>
       <path fill={light} d="M5 7h6v1H5zm-2 2h2v2H3z"/>
-      <path fill="#281e24" d="M5 10h14v1h1v5h-1v1H5v-1H4v-5h1z"/>
+      <path className="visor" fill="#281e24" d="M5 10h14v1h1v5h-1v1H5v-1H4v-5h1z"/>
       <g fill="#fffbed" className="eyes">
         {mood === 'success' ? <path d="M6 13h1v-1h1v-1h2v1h1v2H9v-1H8v1H6zm7-1h1v-1h2v1h1v1h1v1h-2v-1h-1v1h-2z"/>
           : mood === 'thinking' ? <>{[7,11,15].map(x => <rect key={x} x={x} y="13" width="2" height="2"/>)}</>
@@ -72,7 +72,7 @@ const inks = [
 export function Portrait({ name = '?', size = 32 }) {
   const label = String(name || '?').trim()
   const [background, color] = inks[hashName(label) % inks.length]
-  return <span aria-hidden="true" className="portrait" style={{ background, color, width: size, height: size, fontSize: Math.round(size * .37) }}>
+  return <span aria-hidden="true" className="portrait" style={{ '--paper-tone':background, '--ink-tone':color, width: size, height: size, fontSize: Math.round(size * .37) }}>
     {label.split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toUpperCase()}
   </span>
 }
