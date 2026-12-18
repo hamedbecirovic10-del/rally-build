@@ -49,7 +49,9 @@ function providers(env) {
               model,
               messages: [{ role: 'system', content: system }, input],
               max_completion_tokens: 1800,
-              ...(model.startsWith('gpt-5') ? { reasoning_effort: 'low' } : {}),
+              ...(model.startsWith('gpt-5')
+                ? { reasoning_effort: /^gpt-5\.4(?:-|$)/.test(model) ? 'none' : 'low' }
+                : {}),
             }
         const headers = claude
           ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
@@ -89,7 +91,9 @@ export function brain(env = process.env, send = fetch, timeout = 12000) {
   const chain = providers(env)
   const blocked = new Map()
   async function ask(prompt, input, validate, fallback, documents) {
+    const deadline = Date.now() + (prompt === extractor ? 4500 : documents?.length ? 24000 : 14000)
     for (const route of chain) {
+      if (Date.now() >= deadline) break
       if ((blocked.get(route.model) || 0) > Date.now()) continue
       const abort = new AbortController()
       let alarm
@@ -102,7 +106,11 @@ export function brain(env = process.env, send = fetch, timeout = 12000) {
                 abort.abort()
                 reject(Error('Deadline'))
               },
-              Math.min(timeout, prompt === extractor ? 4200 : 12000),
+              Math.min(
+                timeout,
+                deadline - Date.now(),
+                prompt === extractor ? 2300 : documents?.length ? 12000 : 7000,
+              ),
             )
           }),
         ])
@@ -121,13 +129,16 @@ export function brain(env = process.env, send = fetch, timeout = 12000) {
     get name() {
       return chain.find((x) => !(blocked.get(x.model) > Date.now()))?.model || 'Local'
     },
-    respond(input, fallback, files = []) {
+    respond(input, fallback, files = [], spoken = false) {
       const binaries = files.filter((f) => f.data)
       const payload = files.length
         ? { ...input, attachments: files.map(({ name, text, mime }) => ({ name, text, mime })) }
         : input
       return ask(
-        rules,
+        spoken
+          ? rules +
+              '\nThis reply will be read aloud. Answer directly in one or two short sentences, without Markdown. Give more detail only when requested.'
+          : rules,
         payload,
         (s) => s,
         () => scrub(fallback()),

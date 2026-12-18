@@ -17,7 +17,8 @@ export async function terminalFor(db, env, person, body) {
   if (op === 'run') line(command, 4096)
   else check(command === undefined, 'Unexpected command.', 400)
   const target = env.COMPUTER.get(env.COMPUTER.idFromName(scope))
-  const result = await target.shell({ op, command })
+  const exit = op === 'run' && /^exit(?:\s+\d+)?;?$/.test(command.trim())
+  const result = await target.shell(exit ? { op: 'stop' } : { op, command })
   db.require(person, room)
   check(!result.error, 'The terminal is unavailable. Try again shortly.', 503)
   if (!result.active) return { active: false }

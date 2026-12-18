@@ -614,6 +614,7 @@ export function createWorkspace(
           : 'I can help with tasks, decisions and plans. Connect a model for open-ended questions.'
       },
       files,
+      post.spoken === true,
     )
     return reply(result.value, { model: result.model })
   }

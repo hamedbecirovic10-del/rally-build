@@ -557,3 +557,17 @@ dialog[aria-label='My computer'] header {
   color: var(--canvas);
   opacity: 0.86;
 }
+.live-site {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 5px 0 9px;
+}
+.live-site small {
+  font-weight: 400;
+  color: var(--muted);
+}

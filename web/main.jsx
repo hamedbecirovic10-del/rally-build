@@ -854,7 +854,7 @@ function Chat({
 function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
   const [adding, setAdding] = useState(false),
     [task, setTask] = useState('')
-  const tasks = r.tasks,
+  const tasks = r.tasks.toSorted((a, b) => Number(a.done) - Number(b.done)),
     done = tasks.filter((t) => t.done).length
   const mood = pending
     ? 'thinking'
@@ -934,6 +934,7 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
               <input
                 autoFocus
                 aria-label="Task"
+                maxLength={300}
                 placeholder="Add a task…"
                 value={task}
                 onChange={(e) => setTask(e.target.value)}
@@ -1799,7 +1800,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
                       <FlaskConical />
                     </Icon>
                   )}
-                  <Icon label="Invite people" onClick={() => open('invite')}>
+                  <Icon className="invite-action" label="Invite people" onClick={() => open('invite')}>
                     <UserPlus />
                   </Icon>
                   <Icon label="Agent panel" aria-expanded={rail} onClick={() => setRail(!rail)}>
@@ -2043,6 +2044,17 @@ function App() {
       setError('')
     }
     const uid = data.me.id
+    const toggling = action === 'task' && fields.id && typeof fields.done === 'boolean'
+    function mark(done) {
+      setData((prev) => {
+        if (!prev || prev.me?.id !== uid) return prev
+        const update = (group) =>
+          group?.id !== id || !group.tasks
+            ? group
+            : { ...group, tasks: group.tasks.map((t) => (t.id === fields.id ? { ...t, done } : t)) }
+        return { ...prev, room: update(prev.room), groups: prev.groups.map(update) }
+      })
+    }
     try {
       const result = sprint
         ? await request('create', { name: 'Sample sprint', actor: uid })
@@ -2068,7 +2080,12 @@ function App() {
         }
         if (uid !== session.current) return
       }
-      if (!silent) await refresh()
+      if (toggling) {
+        // Acknowledge only saved changes and release the composer immediately.
+        mark(fields.done)
+        latest.current = null
+        void refresh()
+      } else if (!silent) await refresh()
       return result
     } catch (err) {
       // Computer details and errors belong solely to the private viewer.
