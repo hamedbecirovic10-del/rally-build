@@ -12,6 +12,8 @@ const examples={
 }
 const messageLink=text=>text.match(/https:\/\/[^\s<>"\]]+/i)?.[0].replace(/[,.!)]+$/,'')
 const tag=/(?:^|\s)@rally(?=[\s,.!?:]|$)/i
+const privateCount=/unread (?:gmail|email)|github issues|issues i (?:opened|created)/i
+const localOnly=text=>privateCount.test(text)||Object.keys(personal(text)).length>0
 const summarize=m=>({by:m.author,body:m.text.slice(0,1000),time:m.time,source:m.url,files:m.media?.map(f=>f.name)})
 const toRef=(...args)=>hash(JSON.stringify(args))
 
@@ -91,6 +93,7 @@ export function workspace(db,env=process.env,provider=fetch){
       db.prefs(me.id,room,'limits',intent.limits)
       return intent.limits?'Saved privately. I’ll apply this to future plans without naming you or sharing the limit.':'Your private limits are cleared.'
     }
+    if(intent.clarifyBudget)return 'Kept private. I couldn’t confirm a spending limit. To set one, say “My maximum is €…” with the amount per person.'
     if(intent.hold)return 'Kept private. No changes were made to your limits.'
     if(intent.publish){
       record(room,{author:me.name,actor:me.id,text:intent.publish})
@@ -147,10 +150,10 @@ export function workspace(db,env=process.env,provider=fetch){
     const notes=decisions.map(t=>'• '+t.text+(t.source.url?' '+t.source.url:'')).join('\n')
     if(/^(?:show|summarize|list)?\s*(?:our |the )?(?:decisions|notes)[.!?]?$/i.test(request))return reply(notes||'No decisions recorded yet.')
     if(/^(?:show|list)?\s*(?:our |the )?(?:tasks|checklist)[.!?]?$/i.test(request))return reply(checklist||'Nothing on the checklist yet.')
-    if(priv && /unread (?:gmail|email)|github issues|issues i (?:opened|created)/i.test(request)){
+    if(priv && privateCount.test(request)){
       const mail=/unread/i.test(request)
       const n=await apps.count(person,room,mail?'gmail':'github').catch(()=>null)
-      return reply(n==null?'Check the connection in My apps.':(mail?'Unread inbox messages · ':'Open issues you authored · ')+n)
+      return reply(n==null?'Check the connection in My apps.':(mail?'Unread inbox messages · ':'Open issues you authored · ')+n,{control:true})
     }
     const duration=/^find (\d{1,3}) min(?:ute)?s? tomorrow(?: for .+)?[.?!]?$/i.exec(request)
     if(!priv&&duration){
@@ -175,7 +178,10 @@ export function workspace(db,env=process.env,provider=fetch){
     const words=new Set((request.toLowerCase().match(/[\p{L}0-9]{4,}/gu)||[]).slice(0,10))
     const matches=prior.filter(m=>[...words].some(w=>m.text.toLowerCase().includes(w)))
     const evidence=[...new Set([...matches.slice(-6),...prior.slice(-30)])].map(summarize)
-    const mine=priv?db.stream(person,room,true,18).filter(p=>!p.control&&p.id!==post.id).map(summarize):undefined
+    // Older rows can predate the control flag. Recheck user text and only
+    // carry assistant replies that originated in a model conversation.
+    const mine=priv?db.stream(person,room,true,18)
+      .filter(p=>!p.control&&p.id!==post.id&&(p.bot?p.model:!localOnly(p.text))).map(summarize):undefined
     const input={request,visibility:priv?'Only the requester':'Shared across paired chats',evidence,mine,checklist:checklist.slice(-4000),notes:notes.slice(-4000),page}
     const result=await ai.respond(input,()=>{
       if(page)return page.title+'\n'+page.text.slice(0,1200)
@@ -197,7 +203,7 @@ export function workspace(db,env=process.env,provider=fetch){
     const key=toRef('app',room,me.id,priv,line(nonce,100))
     const fields={text,author:me.name,actor:me.id}
     if(priv){
-      const control=Object.keys(personal(text)).length>0
+      const control=localOnly(text)
       const post=db.write(room,me.id,{...fields,control},key)
       if(!post)return
       const local=localControl(me,room,text)

@@ -5,6 +5,8 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {application} from '../service/http.mjs'
+import {Ledger} from '../service/ledger.mjs'
+import {workspace} from '../service/rooms.mjs'
 
 async function harness(t,options={}){
   const directory=mkdtempSync(join(tmpdir(),'rally-http-'))
@@ -139,4 +141,53 @@ test('private limits stay out of provider calls, even on a new scheduling topic'
   assert.equal(calls.length,2)
   assert.doesNotMatch(calls.join('\n'),/18:25|secret-canary/)
   assert.doesNotMatch(JSON.stringify(await h.read()),/secret-canary|18:25|recap this/)
+})
+test('spending statements and ambiguous amounts stay local through restarts and follow-ups',async t=>{
+  const calls=[]
+  const {h,m,restart}=await harness(t,{env:{OPENAI_API_KEY:'fake'},provider:async(_url,params)=>{
+    calls.push(params.body)
+    return Response.json({choices:[{message:{content:'Generated reply'}}]})
+  }})
+  await m.write('I can’t spend more than €18 on dinner because of train fare.',true)
+  assert.match((await m.read()).private.at(-1).text,/Saved privately/)
+  await m.write('I can only afford €16.50 for family reasons.',true)
+  assert.match((await m.read()).private.at(-1).text,/Saved privately/)
+  await m.write('I can’t afford €14 because of tuition.',true)
+  assert.match((await m.read()).private.at(-1).text,/confirm a spending limit/)
+  assert.equal(calls.length,0)
+  await restart()
+  await m.write('What do we still need to decide?',true)
+  await h.write('@Rally summarize the conversation')
+  assert.equal(calls.length,2)
+  const sensitive=/€18|€16|€14|train fare|family reasons|tuition/
+  assert.doesNotMatch(calls.join('\n'),sensitive)
+  assert.doesNotMatch(JSON.stringify(await h.read()),sensitive)
+})
+test('private app queries and results remain visible to the requester and excluded from provider history',async t=>{
+  const directory=mkdtempSync(join(tmpdir(),'rally-counts-'))
+  const db=new Ledger(directory)
+  const prompts=[]
+  const app=workspace(db,{OPENAI_API_KEY:'fake'},async(_url,params)=>{
+    prompts.push(JSON.parse(JSON.parse(params.body).messages.at(-1).content))
+    return Response.json({choices:[{message:{content:'Generated reply'}}]})
+  })
+  t.after(async()=>{await app.close();db.close();rmSync(directory,{recursive:true,force:true})})
+  const me=db.who(await db.authenticate({name:'Sam',email:'sam@example.test',password:randomUUID()},true))
+  const room=db.create(me.id,'Team')
+  const write=text=>app.send(me,room,{text,private:true,nonce:randomUUID()})
+  app.apps.count=async(_person,_room,slug)=>slug==='gmail'?8317:9152
+  await write('How many unread Gmail messages?')
+  await write('How many GitHub issues did I open?')
+  const history=app.state(me,room).room.private
+  assert.match(history[1].text,/8317/)
+  assert.match(history[3].text,/9152/)
+  assert.equal(prompts.length,0)
+  // Pre-existing encrypted rows may have no control flag.
+  db.write(room,me.id,{bot:true,author:'Rally',text:'Unread inbox messages · 7001'})
+  db.write(room,me.id,{author:me.name,text:'I can only afford €12 for dinner.'})
+  await write('Help outline a pitch.')
+  await write('Can you shorten it?')
+  assert.equal(prompts.length,2)
+  assert.deepEqual(prompts[1].mine.map(p=>p.body),['Help outline a pitch.','Generated reply'])
+  assert.doesNotMatch(JSON.stringify(prompts),/gmail|github|8317|9152|7001|€12/i)
 })

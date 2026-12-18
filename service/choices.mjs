@@ -29,6 +29,10 @@ export function explicit(text) {
   }
   return result
 }
+// A negative "can't afford €18" is ambiguous. Only an explicit ceiling
+// or an affirmative "can only afford" sets a cap without clarification.
+const personalCap=/\b(?:(?:can['’]t|cannot|won['’]t|will not|do not want to|don['’]t want to) (?:spend|pay|afford) (?:over|more than)|(?:can only|only can|could only) (?:afford|spend|pay)|no more than)\s+(?:€|eur\b)?\s*(\d+(?:[.,]\d+)?)(?![\d:]|[.,]\d)/i
+const possibleCap=/\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:eur|euros?)\b)|\b(?:afford|my budget|my spending limit|only spend|only pay|spend (?:over|more than))\b/iu
 export function personal(text,old={}) {
   if(/^(?:forget|clear|remove) (?:all )?my (?:private )?(?:limits|constraints)[.!]?$/i.test(text))return {limits:null}
   const discreet=/\b(?:between us|private(?:ly)?|secret|my (?:max(?:imum)?|limit|cap|ceiling|budget)|(?:do not|don['’]t|never) (?:say|mention|tell|share|post|publish))\b/i.test(text)
@@ -40,6 +44,12 @@ export function personal(text,old={}) {
     return {preview:fact?.[0]||offer}
   }
   const limits=explicit(text)
+  const cap=personalCap.exec(text)
+  if(cap&&!text.includes('?')){
+    if(/\d\s*(?:[$£¥]|(?:usd|dollars?|gbp|pounds?|chf|cad|aud)\b)/i.test(text))return {clarifyBudget:true}
+    limits.cost=Number(cap[1].replace(',','.'))
+  }
+  if(possibleCap.test(text)&&(!Number.isFinite(limits.cost)||(!discreet&&text.includes('?'))))return {clarifyBudget:true}
   if((discreet || !text.includes('?'))&&Object.keys(limits).length){
     if(Object.values(limits).some(n=>!Number.isFinite(n)))return {hold:true}
     const updated={...old,...limits}

@@ -12,6 +12,14 @@ test('private intent, ambiguous recipient and time interpretation',()=>{
   assert.equal(personal('Keep dinner under €18 for me. Please keep that between us.').limits.cost,17.99)
   assert.ok(Number.isNaN(parseTime('18:99')))
 })
+test('natural spending limits stay local and ambiguous amounts require clarification',()=>{
+  assert.deepEqual(personal('I can’t spend more than €18 on dinner. Don’t tell anyone.'),{limits:{cost:18}})
+  assert.deepEqual(personal("I can't pay over €15.50."),{limits:{cost:15.5}})
+  assert.deepEqual(personal('I can only afford 16,75 euros.',{until:1200}),{limits:{cost:16.75,until:1200}})
+  for(const text of ['I can’t afford €18.', 'Can I spend €17?', 'I can only afford $14.', 'I can only afford 18 USD.', 'My spending limit is flexible.']){
+    assert.deepEqual(personal(text,{cost:20}),{clarifyBudget:true})
+  }
+})
 test('same data produces revisions and minimal public explanations',async()=>{
   const menu={sample:true,verified:true,offers:[{title:'Dinner',price:18,slots:['18:00','18:30','19:00'],duration:60},{title:'Early',price:15,slots:['18:00','18:30'],duration:60}]}
   const messages=[{actor:'m',text:'€20 max per person; I have to leave by 20:00'}]
