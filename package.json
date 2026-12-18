@@ -12,6 +12,7 @@
     "stop": "node --env-file-if-exists=.env.rally service/start.mjs stop",
     "reset": "node --env-file-if-exists=.env.rally service/start.mjs reset",
     "test": "node --test test/*.test.mjs",
+    "judge": "node test/judge-check.mjs",
     "rehearse": "node test/rehearsal.mjs",
     "onboarding": "node test/onboarding.mjs",
     "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",

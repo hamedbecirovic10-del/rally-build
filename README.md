@@ -2,7 +2,22 @@
 
 **A group assistant that can keep a confidence.** Hamed and Mate built Rally for teams and friends who share a chat but have different constraints. A teammate can ask privately for help, the group can work from one history, and everyone can review exactly what leaves the room.
 
-[Open Rally](https://rally.empyre.site) · [Run locally](#run-locally) · [Rehearse the demo](#verify-and-reset) · [Hosting and security](HOSTING.md)
+[Try a private vote](https://rally.empyre.site/#vote) · [Create a group](https://rally.empyre.site/?start) · [Run locally](#run-locally) · [Hosting and security](HOSTING.md)
+
+## See what changes when one person says no
+
+**In the browser** — [Open the sample vote](https://rally.empyre.site/#vote) while signed out. Two teammates prefer slides. Uncheck **Slides**. Rally switches to **Live build**, the only format everyone accepts. Uncheck **Live build** too. No option wins. The example runs the [same selection rule](service/common-choice.mjs) as a real group, with two synthetic teammates and no network writes.
+
+**In a new account** — Choose **Try a sample sprint**, mark a task done and send `@Rally catch me up`. Then try `@Rally find 30 minutes tomorrow for a pitch rehearsal`. Check the details before voting. No one gets a calendar invite.
+
+**From a checkout** — Use Node.js 24 or newer. No browser, accounts or API keys are needed for this check.
+
+```sh
+npm ci
+npm run judge
+```
+
+[This rehearsal](test/judge-check.mjs) starts the real HTTP service on loopback with temporary SQLite storage. Three independent sessions turn chat into tasks, vote, approve a rehearsal time and change it privately. It fails if the old approvals survive, a private reason appears in the shared response, an untagged message gets an answer or another room becomes accessible. It uses synthetic inputs and deterministic local responses. It deletes its temporary database on exit.
 
 ![A team preparing a launch in Rally with a shared checklist, a decision and a time proposal](docs/meeting.png)
 
@@ -10,6 +25,7 @@
 
 | Try this | What happens | Implementation and evidence |
 | --- | --- | --- |
+| Send `@Rally catch me up` after a decision and a time change | Rally prioritizes the current proposal and unfinished work. English and German catch-ups also work offline. | [Briefing](service/briefing.mjs) · [Context tests](test/context.test.mjs) |
 | Drop a spec into the group, then reply to it with `@Rally what changed?` | Untagged messages stay quiet. Rally loads the attachment from the original message after checking membership. | [Message routing](service/workspace.mjs) · [File checks](service/files.mjs) · [Hosted isolation tests](test/hosted-api.test.mjs) |
 | Write `@Rally create a checklist: Test audio; Record the pitch; Upload the build` | Three tasks point back to a single source. Switch topics, then ask what the team decided last week. | [Context retrieval](service/context.mjs) · [Recall and task tests](test/context.test.mjs) |
 | Ask privately, “Summarize my connected apps” | Your account supplies the eligible reads. Personal results stay in your private thread. | [App selection](service/app-context.mjs) · [Provider fixtures](test/app-context.test.mjs) |
@@ -36,7 +52,7 @@ On the [landing page](https://rally.empyre.site), pick any bot below the sunset.
 
 ## Use the hosted app
 
-[Create an account](https://rally.empyre.site/?start) with a display name, email and password or [sign in](https://rally.empyre.site/?login). No registration code is required. Public signup starts with an empty workspace. Create your own group or choose **Join with invite** to enter a member code. Following an invitation link lets a new user join that group during registration. Choose **Skip invite** to register independently.
+[Create an account](https://rally.empyre.site/?start) with a display name, email and password or [sign in](https://rally.empyre.site/?login). No registration code is required. Public signup starts with an empty workspace. In demo mode **Try a sample sprint** creates a group with three example tasks. You can also create your own group or choose **Join with invite** to enter a member code. Following an invitation link lets a new user join that group during registration. Choose **Skip invite** to register independently.
 
 Any member can share a single-use link from **Invite people**. To bring in several people on the same link, the owner selects **Invite people → Link type → Multiple people**. Both kinds expire after 24 hours. **Revoke team link** prevents further joins. Rally verifies passwords with scrypt. Email addresses are unverified and Google sign-in is unavailable. See [hosting, access and releases](HOSTING.md).
 
@@ -154,6 +170,7 @@ The local Node service listens on loopback. Its SQLite database and encryption m
 
 ```sh
 npm test
+npm run judge
 npm run landing
 npm run auth
 npm run onboarding
