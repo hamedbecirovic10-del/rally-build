@@ -45,6 +45,8 @@ import { PhotoEditor } from './PhotoEditor'
 import { Apps } from './Apps'
 import './styles.css'
 import './groups.css'
+import { ActionCenter, ActionCard, Compose } from './Actions'
+import './actions.css'
 
 async function request(path, body) {
   const res = await fetch('/api/' + path, {
@@ -291,7 +293,7 @@ function Source({ msg, jump }) {
     </button>
   )
 }
-function Plan({ plan, act, jump, busy }) {
+function Plan({ plan, act, jump, busy, focusAction }) {
   const p = plan,
     pending = p.status === 'pending',
     meeting = p.kind === 'meeting'
@@ -403,12 +405,50 @@ function Plan({ plan, act, jump, busy }) {
           <small>Approval covers these details only. Changes require a new vote.</small>
         </>
       )}
+      {p.status === 'approved' && (
+        <div className="row buttons">
+          <button
+            className="outline"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              const saved = await act('action', {
+                op: 'prepare',
+                kind: 'googlecalendar',
+                planId: p.id,
+                nonce: crypto.randomUUID(),
+              })
+              if (saved) focusAction(saved.id)
+            }}
+          >
+            <CalendarDays />
+            Save to calendar
+          </button>
+          <button
+            className="outline"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              const saved = await act('action', {
+                op: 'prepare',
+                kind: 'gmail',
+                planId: p.id,
+                nonce: crypto.randomUUID(),
+              })
+              if (saved) focusAction(saved.id)
+            }}
+          >
+            <Send />
+            Draft email privately
+          </button>
+        </div>
+      )}
       {p.sample && <small>Simulation only. No booking or invite will be sent.</small>}
     </article>
   )
 }
 
-function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump }) {
+function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump, focusAction }) {
   const [replyTo, setReplyTo] = useState(null)
   const [text, setText] = useState(''),
     [above, setAbove] = useState(false)
@@ -525,6 +565,9 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
             </div>
           )}
           <Thread
+            act={act}
+            busy={busy}
+            open={open}
             messages={messages}
             room={r}
             me={data.me}
@@ -537,7 +580,9 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               composer.current.focus()
             }}
           />
-          {!direct && p && <Plan key={p.id} plan={p} act={act} jump={jump} busy={busy} />}
+          {!direct && p && (
+            <Plan focusAction={focusAction} key={p.id} plan={p} act={act} jump={jump} busy={busy} />
+          )}
           {direct && r.share && (
             <div key={r.share.id} className="plan">
               <small>Review before sharing with {r.name}</small>
@@ -612,6 +657,15 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               }}
             />
             <EmojiButton composer={composer} text={text} setText={setText} />
+            <button
+              type="button"
+              className="icon action-trigger"
+              aria-label="App actions"
+              title="App actions"
+              onClick={() => open('actions')}
+            >
+              <Plus />
+            </button>
             <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
               <ArrowUp aria-hidden="true" />
             </button>
@@ -825,10 +879,13 @@ const titles = {
   pair: 'Pair a chat',
   unpair: 'Unpair chat',
   apps: 'Connected apps',
+  actions: 'App actions',
+  compose: 'Prepare action',
+  review: 'Review action',
   image: 'Browser snapshot',
   source: 'Message source',
 }
-function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data }) {
+function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data, focusAction }) {
   const { kind, item } = modal,
     [code, setCode] = useState(''),
     [copied, setCopied] = useState(false)
@@ -1000,17 +1057,30 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
         </button>
       </>
     )
+  if (kind === 'actions') return <ActionCenter room={r} open={open} />
+  if (kind === 'review')
+    return (
+      <ActionCard expanded card={r.actions.find((c) => c.id === item)} act={act} busy={busy} open={open} />
+    )
+  if (kind === 'compose')
+    return (
+      <Compose item={item} room={r} act={act} busy={busy} demo={data.demo} open={open} done={focusAction} />
+    )
   if (kind === 'apps')
     return (
       <Apps
+        initialSlug={typeof item === 'string' ? item : item?.kind}
         room={r}
         act={act}
         busy={busy}
         open={open}
-        askPrivately={(text) => {
+        compose={(kind, accountId) =>
+          open('compose', { ...(item?.kind === kind ? item : {}), kind, accountId })
+        }
+        askPrivately={(text, accountId) => {
           setDirect(true)
-          close()
-          void act('send', { text, private: true, nonce: crypto.randomUUID() })
+          close(true)
+          void act('send', { text, accountId, private: true, nonce: crypto.randomUUID() })
         }}
       />
     )
@@ -1091,6 +1161,21 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
             </button>
           </React.Fragment>
         ))}
+        <h3>Private approvals</h3>
+        <button
+          className="step"
+          disabled={busy}
+          onClick={async () => {
+            const saved = await act('action', { op: 'example', nonce: crypto.randomUUID() })
+            if (saved) focusAction(saved.id)
+          }}
+        >
+          <span>
+            <Send />
+          </span>
+          Preview an email
+          <ChevronRight />
+        </button>
       </>
     )
 }
@@ -1102,8 +1187,12 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
   const [menu, setMenu] = useState(false),
     [rail, setRail] = useState(() => innerWidth > 1100)
   const [target, setTarget] = useState(null)
-  const close = () => {
-    setModal(null)
+  const close = (discard = false) => {
+    setModal(
+      discard !== true && modal?.kind === 'apps' && modal.item?.resume
+        ? { kind: 'compose', item: modal.item }
+        : null,
+    )
     clearError()
     if (joinCode()) history.replaceState(null, '', location.pathname + location.search)
   }
@@ -1153,7 +1242,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
       node.scrollIntoView({ block: 'center' })
       node.classList.add('flash')
       setTimeout(() => node.classList.remove('flash'), 1700)
-    }
+    } else if (target.startsWith('action-')) open('review', target.slice(7))
     setTarget(null)
   }, [target])
   // Local agent activity belongs to exactly one account, room and chat.
@@ -1168,6 +1257,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     jump,
     direct,
     setDirect,
+    focusAction(id) {
+      setDirect(true)
+      close()
+      setTarget('action-' + id)
+    },
     pending: working,
     close,
   }
@@ -1271,6 +1365,9 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
                 <button aria-pressed={direct} onClick={() => setDirect(true)}>
                   <LockKeyhole />
                   Private agent chat
+                  {r.actions.some((a) => ['draft', 'pending'].includes(a.status)) && (
+                    <span className="action-dot" aria-hidden="true" />
+                  )}
                 </button>
               </div>
               <div className="row tools">

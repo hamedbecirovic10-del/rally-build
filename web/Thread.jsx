@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ExternalLink, FileText, Reply, Smile, X } from 'lucide-react'
 import { Bot, Portrait } from './avatars'
+import { ActionCard, AccountChoice } from './Actions'
 import { platformLabel } from './Groups'
 
 export function Quote({ post, cancel, jump }) {
@@ -19,9 +20,10 @@ export function Quote({ post, cancel, jump }) {
   )
 }
 
-export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl }) {
+export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl, act, busy, open }) {
   const people = new Map(room.members.map((member) => [member.id, member]))
   return messages.map((m, i) => {
+    const action = direct && m.actionId ? room.actions.find((a) => a.id === m.actionId) : null
     const date = new Date(m.time)
     const prev = messages[i - 1]
     const day = date.toDateString()
@@ -50,17 +52,28 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl 
         <div
           className={[
             'message',
+            action ? 'with-action' : '',
             mine ? 'mine' : 'theirs',
             m.bot ? 'from-agent' : '',
             compact ? 'continued' : '',
           ].join(' ')}
-          id={'msg-' + m.id}
+          id={'msg-' + (action ? 'action-' + action.id : m.id)}
         >
           {!mine && (
             <div className="sender-icon">
               {!compact &&
                 (m.bot ? (
-                  <Bot size={33} variant={room.avatar} />
+                  <Bot
+                    mood={
+                      ['pending', 'draft'].includes(action?.status)
+                        ? 'approval'
+                        : ['sent', 'simulated'].includes(action?.status)
+                          ? 'success'
+                          : 'idle'
+                    }
+                    size={33}
+                    variant={room.avatar}
+                  />
                 ) : (
                   <Portrait name={m.author} photo={person?.photo} size={33} />
                 ))}
@@ -100,9 +113,13 @@ export function Thread({ messages, room, me, direct, reply, jump, Rich, safeUrl 
                 {f.name}
               </a>
             ))}
-            <p>
-              <Rich text={m.text} />
-            </p>
+            {m.text && (
+              <p>
+                <Rich text={m.text} />
+              </p>
+            )}
+            {direct && m.actionId && <ActionCard card={action} act={act} open={open} busy={busy} />}
+            {direct && m.pick && <AccountChoice pick={m.pick} act={act} busy={busy} />}
             {mine && (
               <div className="message-status">
                 <time aria-label={'Sent ' + sentAt} dateTime={date.toISOString()}>

@@ -1,0 +1,420 @@
+.conversation .composer > .action-trigger {
+  grid-area: 2/3;
+  justify-self: start;
+}
+.action-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+dialog:is([aria-label='Prepare action'], [aria-label='Review action'], [aria-label='App actions']) {
+  width: min(556px, calc(100% - 24px));
+}
+.messages .message.with-action .bubble {
+  width: min(580px, calc(100% - 45px));
+  max-width: none;
+  min-width: 0;
+}
+.action-card {
+  --inset: 18px;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
+.action-head,
+.compose-provider,
+.action-hint,
+.action-buttons,
+.compose-submit,
+.action-link,
+.action-protection,
+.account-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.action-head {
+  padding: 15px var(--inset);
+  background: color-mix(in srgb, var(--faint) 35%, transparent);
+}
+.action-head > div,
+.compose-provider > div,
+.actions-center button > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  text-align: left;
+}
+.action-head b,
+.compose-provider b {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.action-card small,
+.actions-center small,
+.compose-provider small,
+.action-compose small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-weight: 400;
+}
+.action-head .action-state,
+.compose-provider > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 14px;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: var(--faint);
+  font-weight: 550;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.action-card :is(.action-hint, .action-link, .action-state) svg,
+.compose-provider > span svg,
+.action-protection svg,
+.action-compose .action-hint svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+:is(.action-pending, .action-draft, .action-uncertain) .action-state {
+  color: var(--warning);
+  background: var(--pending);
+}
+.action-sent .action-state {
+  background: var(--positive);
+  color: var(--good);
+}
+.action-failed .action-state {
+  background: var(--negative);
+  color: var(--danger);
+}
+.action-simulated .action-state,
+.compose-provider > span:last-child {
+  background: var(--tint);
+  color: var(--accent);
+}
+.action-preview {
+  padding: 0 var(--inset);
+  border-top: 1px solid var(--border);
+}
+.action-preview dl {
+  margin: 0;
+  padding: 13px 0;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--body);
+  border-bottom: 1px solid var(--border);
+}
+.action-preview dl div {
+  display: flex;
+  gap: 10px;
+}
+.action-preview dt {
+  color: var(--quiet);
+  width: 74px;
+  flex-shrink: 0;
+}
+.action-preview dd {
+  margin: 0;
+  min-width: 0;
+}
+.action-preview h3 {
+  margin: 15px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+  display: block;
+}
+.action-copy {
+  white-space: pre-wrap;
+  color: var(--body);
+  margin-top: 11px;
+  unicode-bidi: plaintext;
+}
+.action-preview > :last-child {
+  margin-bottom: 18px;
+}
+.action-link {
+  margin-top: 14px;
+  gap: 6px;
+}
+.action-foot {
+  padding: 13px var(--inset) 16px;
+  border-top: 1px solid var(--border);
+}
+.action-hint {
+  gap: 7px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+.action-hint time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+.action-buttons,
+.compose-submit {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.action-buttons button,
+.compose-submit button {
+  padding-inline: 13px;
+}
+.action-buttons button:first-child,
+.compose-submit button:first-child {
+  margin-right: auto;
+}
+.action-buttons button:first-child {
+  border: 0;
+  box-shadow: none;
+  padding-inline: 5px;
+  color: var(--muted);
+}
+.action-buttons button:first-child:hover {
+  color: var(--danger);
+  background: var(--negative);
+}
+.action-buttons svg,
+.compose-submit svg {
+  width: 16px;
+  height: 16px;
+}
+.action-card .action-result {
+  display: block;
+  padding: 11px var(--inset);
+  border-top: 1px solid var(--border);
+}
+.action-uncertain .action-result {
+  color: var(--warning);
+}
+.action-fold {
+  padding: 13px var(--inset);
+  width: 100%;
+  justify-content: space-between;
+}
+.action-fold:hover,
+.action-recent:hover,
+.action-launchers button:hover {
+  background: var(--faint);
+}
+.action-fold span,
+.action-recent b,
+.compose-provider small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.action-fold svg,
+.actions-center button > svg {
+  width: 16px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.action-protection {
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.action-launchers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 18px;
+}
+.action-launchers button,
+.action-recent {
+  width: 100%;
+  padding: 12px 10px;
+  justify-content: flex-start;
+  gap: 11px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 13px;
+}
+.action-recent {
+  border: 0;
+  padding: 10px 6px;
+}
+.action-other,
+.actions-center .app-mark,
+.account-choice .app-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.action-other {
+  background: var(--tint);
+  color: var(--accent);
+}
+.account-choice {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.account-choice button {
+  padding: 6px 12px 6px 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.account-choice .app-mark {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  border-radius: 7px;
+}
+.compose-provider {
+  margin-bottom: 20px;
+}
+.action-compose label {
+  margin: 0;
+}
+.write-fields {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--field);
+  padding: 0 13px;
+}
+.write-fields label {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+.write-fields > * + * {
+  border-top: 1px solid var(--border);
+}
+.write-fields label > span {
+  width: 70px;
+  color: var(--muted);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.write-fields label:focus-within > span {
+  color: var(--accent);
+}
+.write-fields :is(input, select) {
+  min-width: 0;
+  box-shadow: none;
+  padding: 10px 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  height: 46px;
+  color: var(--ink);
+}
+.write-fields select {
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.write-to-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.write-to-row button {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--accent);
+  padding-block: 10px;
+}
+.action-compose .write-body {
+  margin: 14px 0;
+}
+.write-body textarea {
+  resize: vertical;
+  min-height: 110px;
+  border-color: var(--border);
+  border-radius: 14px;
+  padding: 13px;
+}
+.write-body textarea:focus {
+  border-color: var(--focus);
+}
+@media (max-width: 600px) {
+  .messages .message.with-action .bubble {
+    width: calc(100% - 37px);
+  }
+  .with-action .action-card {
+    margin-left: -37px;
+  }
+  .action-card {
+    --inset: 13px;
+  }
+  .action-head {
+    gap: 8px;
+  }
+  .action-head .app-mark {
+    width: 31px;
+    height: 31px;
+    flex-basis: 31px;
+    border-radius: 9px;
+  }
+  .action-head .action-state {
+    font-size: 11px;
+    padding: 5px 7px;
+    max-width: 45%;
+  }
+  .action-head b {
+    font-size: 14px;
+  }
+  .action-preview dt {
+    width: 50px;
+  }
+  .action-buttons button,
+  .compose-submit button {
+    font-size: 12px;
+    padding-inline: 9px;
+    min-height: 42px;
+    gap: 5px;
+  }
+  .action-buttons {
+    gap: 5px;
+  }
+  .action-hint {
+    align-items: flex-start;
+  }
+  .action-hint svg {
+    margin-top: 2px;
+  }
+  .action-hint time {
+    font-size: 11px;
+  }
+  .action-launchers {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .action-launchers button {
+    padding-block: 9px;
+  }
+  .action-compose :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .write-fields label > span {
+    width: 53px;
+    font-size: 12px;
+  }
+  dialog:is([aria-label='Prepare action'], [aria-label='Review action'], [aria-label='App actions'])
+    > section {
+    padding: 16px;
+  }
+}

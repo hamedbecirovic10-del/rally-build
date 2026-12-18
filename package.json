@@ -15,7 +15,8 @@
     "rehearse": "node test/rehearsal.mjs",
     "onboarding": "node test/onboarding.mjs",
     "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",
-    "messaging": "node test/messaging.mjs"
+    "messaging": "node test/messaging.mjs",
+    "approvals": "node test/approvals.mjs && node test/approval-calendar.mjs && node test/multiple-accounts.mjs"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

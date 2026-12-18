@@ -632,6 +632,10 @@ img {
 .workspace.rail-open {
   grid-template-columns: clamp(214px, 17.4vw, 265px) minmax(0, 1fr) clamp(293px, 22vw, 358px);
 }
+/* Keep the grid track stable when WebKit swaps threads with different heights. */
+.workspace > :is(.sidebar, .center, .rail) {
+  height: 100%;
+}
 .sidebar,
 .center,
 .conversation,
