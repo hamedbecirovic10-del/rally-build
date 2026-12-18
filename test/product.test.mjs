@@ -516,3 +516,17 @@ test('two blocked starts and a busy window stay private across restarts', async 
   assert.equal(after.plan.start, '10:15')
   assert.doesNotMatch(JSON.stringify(after), /09:15|10:10|appointment/)
 })
+
+test('a later private window cannot drop exclusions or fit half a rehearsal', async (t) => {
+  const { h, m } = await harness(t)
+  await m.write('I am available from 09:00 to 09:15. Keep this private.', true)
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  assert.equal((await h.read()).plan.status, 'conflict')
+  await m.write('I am available from 09:00 until 11:00.', true)
+  await m.write('Busy from 09:00 to 09:35.', true)
+  await m.write('Also busy from 10:00 until 10:10.', true)
+  await h.write('@Rally replan')
+  const result = (await h.read()).plan
+  assert.equal(result.start, '10:15')
+  assert.doesNotMatch(JSON.stringify(result), /09:35|10:10/)
+})

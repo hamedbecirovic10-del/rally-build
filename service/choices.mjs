@@ -29,6 +29,12 @@ const busyRange = new RegExp(
 )
 const busyBetween = new RegExp(busyPhrase + 'between\\s+' + timeValue + '\\s+and\\s+' + timeValue, 'gi')
 const unavailable = new RegExp(busyPhrase + '(?:(before|until|after|from|at)\\s+)?' + timeValue, 'gi')
+const freePhrase = String.raw`\b(?:free|available|can (?:come|join|attend|make(?: it)?))\s+`
+const freeRange = new RegExp(
+  freePhrase + String.raw`(?:from\s+)?` + timeValue + String.raw`\s*(?:to|until|till|[-–—])\s*` + timeValue,
+  'gi',
+)
+const freeBetween = new RegExp(freePhrase + 'between\\s+' + timeValue + '\\s+and\\s+' + timeValue, 'gi')
 const timeRules = [
   [
     'from',
@@ -56,6 +62,13 @@ export function explicit(text) {
   } else if (cash)
     result.cost = Number(cash.slice(1).find(Boolean).replace(',', '.')) - (/^under/i.test(cash[0]) ? 0.01 : 0)
   const blocked = []
+  function available(_, start, end) {
+    const from = parseTime(start)
+    const until = parseTime(end)
+    result.from = Math.max(result.from ?? 0, from)
+    result.until = Math.min(result.until ?? 1440, until > from ? until : NaN)
+    return ' '
+  }
   function range(_, start, end) {
     const from = parseTime(start)
     const until = parseTime(end)
@@ -75,13 +88,39 @@ export function explicit(text) {
       else blocked.push(minute)
       return ' '
     })
+    .replace(freeRange, available)
+    .replace(freeBetween, available)
   // Existing encrypted preferences store a single unavailable instant.
   if (blocked.length) result.block = blocked.length === 1 ? blocked[0] : blocked
   for (const [name, re] of timeRules) {
     const value = re.exec(affirmative)?.[1]
-    if (value) result[name] = parseTime(value)
+    if (value) {
+      const time = parseTime(value)
+      result[name] = name === 'from' ? Math.max(result.from ?? 0, time) : Math.min(result.until ?? 1440, time)
+    }
   }
   return result
+}
+// Exclusions accumulate across messages. Keep repeated statements idempotent and
+// coalesce overlapping intervals so the stored list is bounded by the day.
+function exclusions(field, previous, next) {
+  const all = [previous, next].flat()
+  if (field === 'block') {
+    const points = [...new Set(all)]
+    return points.length === 1 ? points[0] : points
+  }
+  if (all.some(([a, b]) => !Number.isFinite(a) || !Number.isFinite(b))) return all
+  const merged = []
+  for (const [from, until] of all.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1)
+    if (last && last[1] >= from) last[1] = Math.max(last[1], until)
+    else merged.push([from, until])
+  }
+  return merged
+}
+const correction = /\b(?:instead|correction|actually|replace|no longer busy)\b/i
+function accumulate(text, field, previous) {
+  return (field === 'block' || field === 'busy') && previous != null && !correction.test(text)
 }
 // A negative "can't afford €18" is ambiguous. Only an explicit ceiling
 // or an affirmative "can only afford" sets a cap without clarification.
@@ -135,7 +174,8 @@ export function personal(text, old = {}) {
     )
       return { hold: true }
     const updated = { ...old, ...limits }
-    if ('from' in limits && !('block' in limits)) delete updated.block
+    for (const field of Object.keys(limits))
+      if (accumulate(text, field, old?.[field])) updated[field] = exclusions(field, old[field], limits[field])
     return { limits: updated }
   }
   return discreet || /^(?:no|cancel|never mind|keep it to yourself)[.!]?$/i.test(text) ? { hold: true } : {}
@@ -178,8 +218,12 @@ export function shared(messages, hints = []) {
       }
     }
     const current = bySpeaker.get(message.actor) || {}
-    if ('from' in found) delete current.block
-    for (const [field, amount] of Object.entries(found)) current[field] = { amount, message }
+    for (const [field, amount] of Object.entries(found)) {
+      const previous = current[field]
+      current[field] = accumulate(message.text, field, previous?.amount)
+        ? { amount: exclusions(field, previous.amount, amount), messages: [...previous.messages, message] }
+        : { amount, messages: [message] }
+    }
     bySpeaker.set(message.actor, current)
   }
   const all = [...bySpeaker.values()]
@@ -190,7 +234,7 @@ export function shared(messages, hints = []) {
     until: Math.min(1440, ...values('until')),
     blocks: values('block').flat(),
     busy: values('busy').flat(),
-    sources: [...new Set(all.flatMap((row) => Object.values(row).map((x) => x.message)))],
+    sources: [...new Set(all.flatMap((row) => Object.values(row).flatMap((x) => x.messages)))],
   }
 }
 

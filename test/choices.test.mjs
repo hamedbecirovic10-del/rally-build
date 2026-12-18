@@ -125,3 +125,46 @@ test('all blocked points and intervals apply, including legacy scalar preference
   assert.equal((await choose(menu, shared([]), [{ limits: { block: 540 } }])).winner.slot, '09:30')
   assert.deepEqual(personal('I am busy from 10:00 until 09:00.'), { hold: true })
 })
+
+test('both ends of a free window must fit the whole event', async () => {
+  const menu = { verified: true, offers: [{ price: 0, duration: 30, slots: ['09:00', '09:30'] }] }
+  for (const text of [
+    'I am available from 09:00 to 09:15',
+    'I am free from 09:00 until 09:15',
+    'Available 09:00–09:15',
+    'I can join between 09:00 and 09:15',
+  ]) {
+    assert.deepEqual(explicit(text), { from: 540, until: 555 })
+    assert.equal((await choose(menu, shared([{ actor: 'm', text }]), [])).winner, undefined)
+    assert.equal(
+      (await choose(menu, shared([]), [personal(text + '. Keep this private.')])).winner,
+      undefined,
+    )
+  }
+  assert.equal((await choose(menu, shared([]), [personal('Free from 09:30 to 10:00.')])).winner.slot, '09:30')
+})
+
+test('additional blocks and busy intervals preserve earlier exclusions and public evidence', async () => {
+  const messages = [
+    'Busy from 09:00 to 10:00',
+    'I am also busy from 11:00 to 12:00',
+    'Unavailable at 10:00',
+    'I am also unavailable at 12:00',
+  ].map((text) => ({ actor: 'a', text }))
+  const menu = {
+    verified: true,
+    offers: [{ price: 0, duration: 30, slots: ['09:00', '10:00', '11:30', '12:00', '12:15'] }],
+  }
+  const facts = shared(messages)
+  assert.deepEqual(facts.sources, messages)
+  const limits = messages.reduce((old, { text }) => personal(text, old).limits, {})
+  assert.equal((await choose(menu, shared([]), [{ limits }])).winner.slot, '12:15')
+  assert.equal((await choose(menu, facts, [])).winner.slot, '12:15')
+  assert.deepEqual(personal('Busy from 09:15 until 10:15.', limits).limits.busy, [
+    [540, 615],
+    [660, 720],
+  ])
+  const correction = 'Correction, I am unavailable at 10:45 instead.'
+  assert.deepEqual(personal(correction, limits).limits.block, 645)
+  assert.deepEqual(shared([...messages, { actor: 'a', text: correction }]).blocks, [645])
+})
