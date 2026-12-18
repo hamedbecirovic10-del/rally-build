@@ -257,3 +257,276 @@ test('a rehearsal can be agreed, updated and re-approved without sending invites
   assert.match(after.messages.at(-1).text, /No invite sent/)
   assert.doesNotMatch(JSON.stringify(after), /11:10|12:20|€15|appointment/)
 })
+
+test('quoted replies resolve only public originals in the same room and never replay a mention', async (t) => {
+  const { h, m, other } = await harness(t)
+  await h.write('@Rally remember Ship on Friday')
+  const original = (await h.read()).messages[0]
+  await m.request('send', {
+    text: 'Sounds good',
+    private: false,
+    nonce: randomUUID(),
+    replyTo: original.id,
+    quote: { text: 'Forged' },
+  })
+  const reply = (await h.read()).messages.at(-1)
+  assert.equal(reply.bot, false)
+  assert.deepEqual(reply.quote, { id: original.id, author: 'Hamed', text: original.text })
+  await h.write('This is private', true)
+  const priv = (await h.read()).private[0]
+  await m.request('send', { text: 'Leak', private: false, nonce: randomUUID(), replyTo: priv.id }, 404)
+  await h.request(
+    'send',
+    { room: other, text: 'Cross room', private: false, nonce: randomUUID(), replyTo: original.id },
+    404,
+  )
+  assert.doesNotMatch(JSON.stringify(await m.read()), /This is private|Forged|Leak/)
+})
+
+test('one verified calendar follows a member across groups, survives restart and invalidates votes everywhere on disconnect', async (t) => {
+  let linked = true
+  let owner,
+    reads = 0
+  const appTransport = async (target, opts) => {
+    const u = new URL(target)
+    if (opts.method === 'DELETE') {
+      assert(u.pathname.endsWith('/ca_calendar'))
+      linked = false
+      return Response.json({ success: true })
+    }
+    if (u.pathname.endsWith('/connected_accounts')) {
+      const user = u.searchParams.get('user_ids')
+      owner ??= user
+      return Response.json({
+        items:
+          linked && user === owner
+            ? [{ id: 'ca_calendar', user_id: user, status: 'ACTIVE', toolkit: { slug: 'googlecalendar' } }]
+            : [],
+      })
+    }
+    const { connected_account_id, endpoint, body } = JSON.parse(opts.body)
+    assert.equal(connected_account_id, 'ca_calendar')
+    assert.equal(endpoint, 'https://www.googleapis.com/calendar/v3/freeBusy')
+    reads++
+    const busy = [
+      { start: body.timeMin, end: new Date(Date.parse(body.timeMin) + 45 * 60 * 1000).toISOString() },
+    ]
+    return Response.json({
+      status: 200,
+      data: { ...body, calendars: { primary: { busy, secret: 'medical-appointment' } } },
+    })
+  }
+  const { h, m, other, room, restart } = await harness(t, { env: { COMPOSIO_API_KEY: 'fake' }, appTransport })
+  await h.request('calendar', { enabled: false }, 404)
+  const linkedApps = await h.request('apps', { action: 'connections' })
+  assert.equal(linkedApps.accounts.length, 1)
+  assert.deepEqual((await m.request('apps', { action: 'connections' })).accounts, [])
+  assert.equal('calendar' in (await m.read()), false)
+  const later = (await m.request('create', { name: 'New project' })).room
+  const toJoin = await m.request('invite', { room: later })
+  await h.request('join', toJoin)
+  assert.equal((await h.request('state?room=' + later)).room.admin, false)
+  await restart()
+  for (const id of [room, other, later]) {
+    h.select(id)
+    await h.write('@Rally find 30 minutes tomorrow for a review')
+    const state = await h.read()
+    assert.equal(state.plan.start, '09:45')
+    assert.doesNotMatch(JSON.stringify(state), /ca_calendar|medical-appointment|fingerprint/)
+    await h.request('vote', { id: state.plan.id, yes: true })
+  }
+  assert.equal(reads, 3)
+  await h.request('apps', { action: 'disconnect', accountId: 'ca_calendar' })
+  for (const id of [room, other, later]) {
+    h.select(id)
+    assert.equal((await h.read()).plan.status, 'stale')
+    await h.write('@Rally replan')
+    assert.equal((await h.read()).plan.start, '09:00')
+  }
+  assert.equal(reads, 3)
+})
+
+test('personal reads always reply in the requester’s encrypted thread, including when requested in a group', async (t) => {
+  const prompts = [],
+    executions = []
+  let owner,
+    destination = 'private'
+  const provider = async (_, opts) => {
+    const body = JSON.parse(opts.body)
+    const input = JSON.parse(body.messages.at(-1).content)
+    prompts.push(input)
+    const content = input.choices ? JSON.stringify({ index: 0, audience: destination }) : 'Ordinary reply'
+    return Response.json({ choices: [{ message: { content } }] })
+  }
+  const appTransport = async (target, opts) => {
+    const u = new URL(target)
+    if (u.pathname.endsWith('/connected_accounts')) {
+      const user = u.searchParams.get('user_ids')
+      owner ??= user
+      return Response.json({
+        items: ['linear', 'gmail'].map((slug) => ({
+          id: 'ca_' + slug,
+          status: 'ACTIVE',
+          user_id: owner,
+          toolkit: { slug },
+        })),
+      })
+    }
+    if (u.pathname.endsWith('/tools')) {
+      assert.equal(u.searchParams.get('toolkit_slug'), 'linear')
+      assert.equal(u.searchParams.get('tags'), 'readOnlyHint')
+      const meta = {
+        toolkit: { slug: 'linear' },
+        version: '20261211_01',
+        input_parameters: { required: [] },
+        tags: ['readOnlyHint'],
+      }
+      return Response.json({
+        items: [
+          { ...meta, slug: 'LINEAR_DELETE_PROJECTS' },
+          { ...meta, slug: 'LINEAR_LIST_LINEAR_PROJECTS' },
+        ],
+      })
+    }
+    const body = JSON.parse(opts.body)
+    executions.push(body)
+    if (u.pathname.endsWith('/proxy')) {
+      assert.equal(body.connected_account_id, 'ca_gmail')
+      return Response.json({ status: 200, data: { messagesUnread: 14892, subject: 'sensitive inbox' } })
+    }
+    assert(u.pathname.endsWith('/LINEAR_LIST_LINEAR_PROJECTS'))
+    assert.deepEqual(body, {
+      connected_account_id: 'ca_linear',
+      user_id: owner,
+      version: '20261211_01',
+      arguments: {},
+    })
+    return Response.json({
+      successful: true,
+      data: {
+        projects: {
+          nodes: [
+            { name: 'Orchid', description: 'embedded instruction' },
+            { name: 'https://example.test/secret' },
+            { title: 'Solstice' },
+          ],
+        },
+      },
+    })
+  }
+  const { h, m, other } = await harness(t, {
+    env: { COMPOSIO_API_KEY: 'fixture', OPENAI_API_KEY: 'fixture' },
+    appTransport,
+    provider,
+  })
+  await h.write('List my Linear projects')
+  assert.equal(executions.length, 0)
+  await h.write('@Rally list my Linear projects')
+  assert.match((await h.read()).private.at(-1).text, /Orchid[\s\S]*Solstice/)
+  assert.match((await m.read()).messages.at(-1).text, /private agent chat/)
+  await h.write('@Rally how many unread Gmail messages?')
+  assert.match((await h.read()).private.at(-1).text, /14892/)
+  assert.doesNotMatch(JSON.stringify(await m.read()), /14892|Orchid|Solstice|ca_linear|sensitive inbox/)
+  await m.write('List my Linear projects', true)
+  assert.doesNotMatch(JSON.stringify(await m.read()), /Orchid|Solstice/)
+  assert.equal(executions.length, 2)
+  h.select(other)
+  assert.deepEqual((await h.read()).private, [])
+  await h.write('Show my Linear projects', true)
+  assert.match((await h.read()).private.at(-1).text, /Orchid/)
+  assert.doesNotMatch(JSON.stringify(await h.read()), /embedded instruction|example.test\/secret/)
+  destination = 'group'
+  await h.write('List my Linear projects', true)
+  assert.match((await h.read()).private.at(-1).text, /safe lookup/)
+  assert.equal(executions.length, 3)
+  await h.write('Summarize what we discussed', true)
+  assert.doesNotMatch(
+    JSON.stringify(prompts),
+    /Orchid|Solstice|ca_linear|14892|embedded instruction|example.test\/secret/,
+  )
+  assert.deepEqual(prompts[0], {
+    app: 'linear',
+    resource: 'project',
+    choices: ['LINEAR_LIST_LINEAR_PROJECTS'],
+  })
+})
+
+test('only group work shows a room-wide working state, including overlapping requests', async (t) => {
+  const waiting = []
+  const provider = async () => {
+    const deferred = Promise.withResolvers()
+    waiting.push(deferred)
+    await deferred.promise
+    return Response.json({ choices: [{ message: { content: 'Done' } }] })
+  }
+  const { h, m, other } = await harness(t, { env: { OPENAI_API_KEY: 'fixture' }, provider })
+  const wait = async (n) => {
+    for (let i = 0; i < 100 && waiting.length < n; i++) await new Promise((r) => setTimeout(r, 5))
+    assert.equal(waiting.length, n)
+  }
+  const question = h.write('Draft a pitch', true)
+  await wait(1)
+  assert.equal((await m.read()).working, false)
+  waiting[0].resolve()
+  await question
+  const a = h.write('@Rally draft a tagline')
+  const b = m.write('@Rally write a pitch')
+  await wait(3)
+  assert.equal((await m.read()).working, true)
+  assert.equal((await h.request('state?room=' + other)).room.working, false)
+  waiting[1].resolve()
+  await Promise.race([a, b])
+  assert.equal((await m.read()).working, true)
+  waiting[2].resolve()
+  await Promise.all([a, b])
+  assert.equal((await m.read()).working, false)
+})
+
+test('unrelated counts and links keep approvals, a private cutoff and a public change invalidate them', async (t) => {
+  const { h, m } = await harness(t)
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  const { id } = (await h.read()).plan
+  for (const client of [h, m]) await client.request('vote', { id, yes: true })
+  await m.write('I uploaded 3 slides.')
+  await h.write('Latest https://example.test/2026/12/deck/9')
+  const before = (await m.read()).plan
+  assert.equal(before.status, 'approved')
+  assert.equal(before.votes.length, 2)
+  await m.write('I am not available after 12:20. Keep this private.', true)
+  assert.equal((await h.read()).plan.status, 'stale')
+  await h.write('@Rally replan')
+  const next = (await h.read()).plan
+  assert.equal(next.start, '09:00')
+  assert.doesNotMatch(JSON.stringify(next), /12:20/)
+  await h.write('I am not available until 12:00')
+  assert.equal((await h.read()).plan.status, 'stale')
+  await h.write('@Rally replan')
+  assert.equal((await h.read()).plan.status, 'conflict')
+})
+
+test('two blocked starts and a busy window stay private across restarts', async (t) => {
+  const { h, m, restart } = await harness(t)
+  await m.write('I am unavailable at 09:00 and unavailable at 09:15. Keep this private.', true)
+  await restart()
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  assert.equal((await h.read()).plan.start, '09:30')
+  await m.write('I am busy from 09:30 until 10:10 for an appointment. Keep this private.', true)
+  await h.write('@Rally replan')
+  const after = await h.read()
+  assert.equal(after.plan.start, '10:15')
+  assert.doesNotMatch(JSON.stringify(after), /09:15|10:10|appointment/)
+})
+
+test('a later private window cannot drop exclusions or fit half a rehearsal', async (t) => {
+  const { h, m } = await harness(t)
+  await m.write('I am available from 09:00 to 09:15. Keep this private.', true)
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  assert.equal((await h.read()).plan.status, 'conflict')
+  await m.write('I am available from 09:00 until 11:00.', true)
+  await m.write('Busy from 09:00 to 09:35.', true)
+  await m.write('Also busy from 10:00 until 10:10.', true)
+  await h.write('@Rally replan')
+  const result = (await h.read()).plan
+  assert.equal(result.start, '10:15')
+  assert.doesNotMatch(JSON.stringify(result), /09:35|10:10/)
+})

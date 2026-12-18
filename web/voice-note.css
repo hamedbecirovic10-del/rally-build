@@ -1,0 +1,122 @@
+.conversation form.composer > .icon.voice-note-trigger {
+  grid-area: 4/6;
+  justify-self: end;
+}
+.conversation .compose-inner {
+  container: composer-width / inline-size;
+}
+.composer .audio-label {
+  display: none;
+}
+@container composer-width (min-width: 535px) {
+  .conversation form.composer:not(:has(.voice-dock)) .icon:is(.voice-note-trigger, .dictate-trigger) {
+    display: flex;
+    width: auto;
+    border-radius: 20px;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .composer .audio-label {
+    display: inline;
+    font-weight: 500;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}
+.conversation:has(.voice-dock, .voice-recorder, .group-call) .voice-player .note-play {
+  color: var(--secondary);
+  background: var(--faint);
+  cursor: not-allowed;
+}
+.compose-inner:has(.voice-recorder) .quick,
+.conversation form.composer:has(.voice-recorder) > :not(.voice-recorder) {
+  display: none;
+}
+.conversation form.composer:has(.voice-recorder) {
+  display: block;
+  padding: 8px;
+}
+.voice-recorder,
+.note-playback,
+.note-wave {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.voice-recorder {
+  min-height: 40px;
+  gap: 6px;
+}
+.voice-recorder > small,
+.note-playback,
+.note-wave {
+  flex: 1;
+}
+.voice-recorder button,
+.note-playback button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--secondary);
+}
+.voice-recorder button:hover {
+  background: var(--hover);
+}
+.voice-recorder .note-send,
+.note-playback .note-play {
+  color: var(--canvas);
+  background: var(--accent);
+}
+@media (hover: hover) {
+  .voice-recorder .note-send:hover,
+  .note-playback .note-play:hover {
+    background: color-mix(in srgb, var(--accent) 80%, var(--ink));
+  }
+}
+.voice-recorder .note-stop {
+  background: var(--negative);
+  color: var(--danger);
+}
+.note-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #e85050;
+}
+.voice-recorder time,
+.note-playback time {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.note-wave {
+  gap: 0;
+  justify-content: space-between;
+  height: 32px;
+  overflow: hidden;
+}
+.note-wave i {
+  flex: 0 1 1.65%;
+  max-width: 4px;
+  border-radius: 4px;
+  background: var(--quiet);
+}
+.note-wave .played,
+.voice-recorder[data-stage='recording'] .note-wave i {
+  background: var(--accent);
+}
+.voice-player {
+  width: 246px;
+  max-width: 100%;
+  margin: 4px 0;
+}
+@media (max-width: 380px) {
+  .voice-recorder,
+  .note-playback {
+    gap: 4px;
+  }
+}

@@ -42,8 +42,11 @@ test('membership, feed binding, purpose checks, vaults and votes survive restart
   assert.throws(() => db.vote(a, r, 'p', true))
   db.vote(b, r, 'p', true)
   assert.equal(db.proposal(a, r).status, 'approved')
-  db.consent(a, r, true)
-  db.consent(a, r, false)
+  const before = db.require(a, s).revision
+  db.syncCalendar(a, [{ slug: 'googlecalendar', id: 'primary' }])
+  assert.equal(db.require(a, s).revision, before + 1)
+  db.syncCalendar(a, [])
+  assert.equal(db.calendarLink(a), undefined)
   assert.equal(db.proposal(a, r).status, 'stale')
   assert.throws(() => db.vote(a, r, 'p', true))
 })

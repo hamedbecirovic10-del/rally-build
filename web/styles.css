@@ -13,33 +13,31 @@
   -webkit-font-smoothing: antialiased;
   font-size: 14px;
   line-height: 1.5;
-  --canvas: #191a1d;
-  --nav: #131416;
-  --panel: #16171a;
-  --card: #222327;
-  --field: #1d1e22;
-  --pill: #393a40;
-  --tabs: #101113;
-  --faint: #2b2c31;
-  --hover: #34353b;
-  --line: #2e2f34;
-  --border: #393a40;
-  --field-border: #4c4d54;
-  --ink: #f5f4f1;
-  --body: #dedee0;
-  --secondary: #cdccd1;
-  --muted: #b2b1ba;
-  --quiet: #a09fa9;
-  --primary: #f2f0eb;
+  --canvas: #121212;
+  --nav: #0e0e0e;
+  --panel: #0e0e0e;
+  --card: #202020;
+  --field: #1b1b1b;
+  --pill: #2e2e2e;
+  --tabs: #0c0c0c;
+  --faint: #262626;
+  --hover: #323232;
+  --line: #242424;
+  --border: #303030;
+  --field-border: #454545;
+  --ink: #f5f5f5;
+  --body: #e3e3e3;
+  --secondary: #cecece;
+  --muted: #ababab;
+  --quiet: #969696;
+  --primary: #f4f4f4;
   --primary-hover: #ffffff;
-  --on-primary: #1c1c1f;
+  --on-primary: #181818;
   --orange: #ff956e;
   --tint: #42291f;
   --tint-hover: #533124;
   --focus: #ff996e;
   --focus-ring: #ff925822;
-  --send: #ff8055;
-  --send-hover: #ff9c77;
   --notice: #202530;
   --notice-ink: #c3cfea;
   --good: #7be0ad;
@@ -88,8 +86,6 @@
   --tint-hover: #ffe9dd;
   --focus: #bb481f;
   --focus-ring: #b4461d16;
-  --send: #cb4319;
-  --send-hover: #b63b17;
   --notice: #f2f5fb;
   --notice-ink: #505c75;
   --good: #257455;
@@ -150,6 +146,9 @@ button {
     color 0.14s,
     transform 0.15s,
     box-shadow 0.15s;
+}
+html.changing-theme * {
+  transition: none !important;
 }
 button:active:not(:disabled) {
   transform: scale(0.982);
@@ -403,8 +402,84 @@ img {
 .brand:hover .antenna {
   animation: wave 3.2s ease-in-out infinite;
 }
-.bot-success {
-  animation: hop 0.5s ease-out;
+.bot-thinking {
+  --hop: 1.08s;
+  transform-origin: 50% 91%;
+  animation: rally-hop var(--hop) infinite;
+}
+.bot-thinking .antenna {
+  animation: rally-spring var(--hop) infinite;
+}
+.agent .bot-thinking,
+.groups .bot-thinking {
+  --hop: 1.24s;
+}
+.bot-thinking .spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rally-spark var(--hop) infinite;
+}
+.bot-thinking .spark:last-child {
+  animation-delay: calc(var(--hop) * -0.65);
+}
+@keyframes rally-hop {
+  0%,
+  88%,
+  100% {
+    transform: none;
+  }
+  8% {
+    transform: scale(1.09, 0.85);
+    animation-timing-function: cubic-bezier(0.17, 0.78, 0.34, 1);
+  }
+  25% {
+    transform: translate(-5%, -28%) rotate(-5deg) scale(0.96, 1.05);
+    animation-timing-function: cubic-bezier(0.48, 0, 0.8, 0.24);
+  }
+  42% {
+    transform: scale(1.11, 0.84);
+    animation-timing-function: cubic-bezier(0.18, 0.79, 0.33, 1);
+  }
+  57% {
+    transform: translate(5%, -20%) rotate(5deg) scale(0.98, 1.04);
+    animation-timing-function: ease-in;
+  }
+  72% {
+    transform: scale(1.06, 0.91);
+  }
+  80% {
+    transform: scale(0.99, 1.025);
+  }
+}
+@keyframes rally-spring {
+  0%,
+  86%,
+  100% {
+    transform: none;
+  }
+  16%,
+  57% {
+    transform: rotate(12deg);
+  }
+  30%,
+  49%,
+  73% {
+    transform: rotate(-12deg);
+  }
+}
+@keyframes rally-spark {
+  0%,
+  9%,
+  42%,
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  22%,
+  30% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 @keyframes blink {
   0%,
@@ -422,7 +497,7 @@ img {
   60%,
   100% {
     transform: none;
-    opacity: 0.5;
+    opacity: 0.74;
   }
   30% {
     transform: translateY(-2px);
@@ -442,30 +517,12 @@ img {
     transform: rotate(8deg);
   }
 }
-@keyframes hop {
-  0%,
-  100% {
-    transform: none;
-  }
-  40% {
-    transform: translateY(-3px);
-  }
-}
 @keyframes rotate {
   to {
     transform: rotate(360deg);
   }
 }
 
-/* Account */
-.auth {
-  height: 100dvh;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 16px;
-  gap: 16px;
-}
 .brand {
   font-size: 24px;
   line-height: 1;
@@ -475,119 +532,6 @@ img {
   align-items: center;
   gap: 9px;
 }
-.auth article {
-  position: relative;
-  display: grid;
-  place-items: center;
-  padding: 100px 32px 78px;
-}
-.auth .brand {
-  position: absolute;
-  top: 22px;
-  left: 28px;
-}
-.auth form {
-  width: min(100%, 358px);
-}
-.auth h1 {
-  margin-bottom: 9px;
-}
-.auth form p {
-  margin-bottom: 32px;
-  color: var(--muted);
-}
-.auth .primary {
-  font-size: 14px;
-  margin-top: 8px;
-  min-height: 44px;
-}
-.auth .switch {
-  color: var(--muted);
-  margin: 23px 0 0;
-  text-align: center;
-  font-size: 13.5px;
-}
-.auth aside {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  border-radius: 24px;
-  background:
-    radial-gradient(var(--grid) 0.8px, transparent 0.85px) center/19px 19px,
-    radial-gradient(ellipse at 48% 38%, var(--glow), transparent 65%),
-    var(--illustration);
-  padding: 50px 35px;
-  color: var(--paper-ink);
-}
-.auth aside > strong {
-  font-size: clamp(19px, 2vw, 27px);
-  letter-spacing: -0.04em;
-  text-align: center;
-}
-.auth aside > p {
-  text-align: center;
-  color: var(--paper-note);
-  max-width: 335px;
-  margin-top: 8px;
-  font-size: 15px;
-}
-.scene {
-  width: min(100%, 440px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 50px;
-}
-.example {
-  position: relative;
-  padding: 18px 22px;
-  background: var(--paper);
-  box-shadow: var(--paper-shadow);
-  border: 1px solid var(--paper-border);
-  border-radius: 20px;
-  align-self: flex-end;
-  width: 71%;
-  transform: rotate(3deg);
-}
-.example.private {
-  align-self: flex-start;
-  transform: rotate(-4deg);
-  width: 79%;
-}
-.example small {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 560;
-  margin-bottom: 8px;
-}
-.example svg.lucide {
-  width: 14px;
-}
-.example p {
-  font-size: 15px;
-  letter-spacing: -0.01em;
-  line-height: 1.5;
-}
-.example h2 {
-  margin-bottom: 5px;
-}
-.scene .bot {
-  position: relative;
-  z-index: 1;
-  margin: -13px 0 -12px -23%;
-}
-.avatar-stack {
-  display: flex;
-  margin: 14px 0 0 5px;
-}
-.avatar-stack .portrait {
-  outline: 2px solid var(--paper);
-  margin-left: -5px;
-}
-
 /* Workspace */
 .workspace {
   height: 100dvh;
@@ -599,6 +543,10 @@ img {
 }
 .workspace.rail-open {
   grid-template-columns: clamp(214px, 17.4vw, 265px) minmax(0, 1fr) clamp(293px, 22vw, 358px);
+}
+/* Keep the grid track stable when WebKit swaps threads with different heights. */
+.workspace > :is(.sidebar, .center, .rail) {
+  height: 100%;
 }
 .sidebar,
 .center,
@@ -1005,26 +953,6 @@ dialog p {
 .composer svg.lucide {
   width: 19px;
   height: 19px;
-}
-.send {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  color: var(--on-primary);
-  background: var(--send);
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #dc51210c;
-}
-.send:hover:not(:disabled) {
-  background: var(--send-hover);
-}
-.send svg.lucide {
-  stroke-width: 2.4;
-}
-.send:disabled {
-  opacity: 1;
-  background: var(--faint);
-  color: var(--quiet);
 }
 .caption {
   text-align: center;
@@ -1536,18 +1464,6 @@ dialog p {
     z-index: 6;
     background: var(--scrim);
   }
-  .auth {
-    grid-template-columns: 1fr;
-  }
-  .auth aside {
-    display: none;
-  }
-  .auth article {
-    padding-inline: 10px;
-  }
-  .auth .brand {
-    left: 10px;
-  }
   .top {
     padding-inline: 15px;
     gap: 8px;
@@ -1634,10 +1550,6 @@ dialog p {
   .composer-wrap {
     padding-bottom: max(9px, env(safe-area-inset-bottom));
   }
-  .composer {
-    padding: 6px 7px 6px 9px;
-    gap: 2px;
-  }
   .composer textarea,
   input,
   select {
@@ -1664,9 +1576,6 @@ dialog p {
   }
   dialog > section {
     padding: 17px;
-  }
-  .auth article {
-    padding-block: 90px 20px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1718,17 +1627,6 @@ dialog p {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.auth .theme-toggle {
-  position: absolute;
-  top: 20px;
-  right: 28px;
-  width: 38px;
-  height: 38px;
-  background: var(--faint);
-}
-.auth .theme-toggle:hover {
-  background: var(--hover);
-}
 .top > .theme-toggle {
   margin-left: auto;
 }
@@ -1746,9 +1644,6 @@ dialog p {
   }
 }
 @media (max-width: 870px) {
-  .auth .theme-toggle {
-    right: 10px;
-  }
   .tools {
     min-width: max-content;
   }
@@ -1768,14 +1663,8 @@ dialog p {
 :root[data-theme='dark'] .theme-toggle {
   color: #ffcb86;
 }
-:root[data-theme='dark'] .bot {
-  filter: brightness(1.09);
-}
 :root[data-theme='dark'] .bot .visor {
   fill: #15151b;
-}
-:root[data-theme='dark'] .scene .bot {
-  filter: brightness(1.08) drop-shadow(0 3px 12px #ff692932);
 }
 .portrait {
   background: var(--paper-tone);

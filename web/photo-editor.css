@@ -1,0 +1,205 @@
+.photo-editor {
+  text-align: center;
+}
+
+.photo-editor input[type='file'][hidden] {
+  display: none;
+}
+
+.photo-stage {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 25px 12px;
+  background:
+    radial-gradient(var(--border) 0.8px, transparent 1px) center / 15px 15px,
+    radial-gradient(ellipse at center, var(--glow), transparent 70%),
+    var(--canvas);
+}
+
+.photo-stage.editing {
+  padding: 15px 12px;
+}
+
+.photo-stage canvas,
+.photo-current {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 3px var(--field-border),
+    var(--shadow);
+}
+
+.photo-current {
+  width: 116px;
+  height: 116px;
+  position: relative;
+  background: var(--tint);
+  color: var(--orange);
+}
+
+.photo-current img {
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.photo-current .photo-group-icon {
+  width: 45px;
+  height: 45px;
+  stroke-width: 1.55;
+}
+
+.photo-current > span:last-child {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 0 0 3px var(--canvas);
+}
+
+.photo-stage canvas {
+  width: min(100%, clamp(148px, 30dvh, 250px));
+  height: auto;
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.photo-stage canvas:active {
+  cursor: grabbing;
+}
+
+.photo-current:focus-visible,
+.photo-stage canvas:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 5px;
+}
+
+.photo-zoom,
+.photo-options,
+.photo-actions,
+.photo-visibility {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.photo-zoom {
+  margin: 11px 0 5px;
+  gap: 5px;
+}
+
+.photo-zoom input[type='range'] {
+  margin: 0;
+  padding: 0;
+  height: 32px;
+  flex: 1;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  accent-color: var(--orange);
+}
+
+.photo-zoom input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.photo-zoom output {
+  color: var(--secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 40px;
+}
+
+.photo-options {
+  flex-wrap: wrap;
+  margin: 15px 0 9px;
+}
+
+.photo-options .photo-remove {
+  font-size: 13px;
+  min-height: 39px;
+  padding: 0 10px;
+  color: var(--danger);
+  border-radius: 10px;
+}
+
+.photo-options .photo-remove:hover {
+  background: var(--negative);
+}
+
+.photo-editor .error {
+  text-align: left;
+}
+
+.photo-editor .photo-visibility {
+  margin-top: 17px;
+  padding: 12px 0 14px;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+
+.photo-visibility svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.photo-actions button {
+  flex: 1;
+  min-height: 42px;
+}
+
+@media (max-width: 365px) {
+  .photo-options {
+    gap: 4px;
+  }
+
+  .photo-options button {
+    padding-inline: 8px;
+  }
+
+  .photo-options .photo-remove {
+    padding-inline: 6px;
+  }
+
+  .photo-options svg.lucide {
+    display: none;
+  }
+}
+
+@media (max-height: 660px) {
+  .photo-stage {
+    padding-block: 14px;
+  }
+
+  .photo-stage canvas {
+    width: min(100%, 140px);
+  }
+
+  .photo-options,
+  .photo-zoom {
+    margin: 7px 0 4px;
+  }
+
+  .photo-editor .photo-visibility {
+    margin-top: 10px;
+    padding: 9px 0;
+  }
+}

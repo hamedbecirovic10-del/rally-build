@@ -1,0 +1,768 @@
+dialog[aria-label='Connected apps'] {
+  --directory: #141517;
+  --directory-chip: #202124;
+  --directory-line: #2a2b2e;
+  --directory-quiet: #a7a7ac;
+  --directory-green: #41d894;
+  --gutter: 32px;
+  position: fixed;
+  width: min(748px, calc(100% - 32px));
+  max-height: 92dvh;
+  overflow: hidden;
+  background: var(--directory);
+  border: 1px solid var(--directory-line);
+  border-radius: 22px;
+}
+:root[data-theme='light'] dialog[aria-label='Connected apps'] {
+  --directory: #fff;
+  --directory-chip: #f2f2f0;
+  --directory-line: #e6e5e2;
+  --directory-quiet: #686967;
+  --directory-green: #137650;
+}
+dialog[aria-label='Connected apps'] > section {
+  display: flex;
+  flex-direction: column;
+  height: min(714px, calc(92dvh - 2px));
+  padding: 0 var(--gutter);
+  overflow: auto;
+}
+dialog[aria-label='Connected apps'] header {
+  position: absolute;
+  right: 10px;
+  top: 9px;
+  margin: 0;
+}
+dialog[aria-label='Connected apps'] header h2 {
+  display: none;
+}
+dialog[aria-label='Connected apps'] .error {
+  margin: 54px 0 0;
+}
+dialog[aria-label='Connected apps'] .error + .apps-shell .apps-top {
+  position: absolute;
+  inset: 0 var(--gutter) auto;
+}
+.apps-shell {
+  min-height: 310px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.apps-shell h2 {
+  font-size: 18px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+.apps-top,
+.apps-back,
+.apps-heading,
+.apps-open-connected,
+.apps-stack,
+.apps-search,
+.apps-feature,
+.apps-message,
+.apps-confirm > div,
+.toolkit-card,
+.toolkit-open,
+.apps-categories,
+.apps-privacy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.apps-top {
+  height: 52px;
+  flex-shrink: 0;
+  padding-right: 19px;
+  margin-left: -15px;
+}
+.apps-top .icon {
+  margin-left: auto;
+}
+.apps-top .icon svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.apps-back,
+.apps-open-connected,
+.apps-total {
+  font-size: 13px;
+  min-height: 32px;
+  gap: 5px;
+  color: var(--directory-quiet);
+  border-radius: 8px;
+  font-weight: 450;
+}
+.apps-open-connected svg.lucide {
+  width: 14px;
+}
+.apps-back:hover,
+.apps-open-connected:hover {
+  color: var(--ink);
+}
+.apps-heading {
+  justify-content: space-between;
+  margin: 1px 0 15px;
+  min-height: 32px;
+}
+.apps-stack {
+  gap: 2px;
+  margin-right: 5px;
+}
+.apps-stack .app-mark {
+  height: 20px;
+  width: 20px;
+  flex-basis: 20px;
+  border-radius: 6px;
+  font-size: 9px;
+}
+.apps-search {
+  flex-shrink: 0;
+  height: 38px;
+  padding-inline: 14px 5px;
+  border-radius: 24px;
+  background: var(--directory-chip);
+  border: 1px solid var(--field-border);
+  color: var(--directory-quiet);
+  gap: 8px;
+}
+.apps-search:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.apps-search input,
+.apps-search input:focus {
+  flex: 1;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+.apps-categories {
+  margin: 9px -4px 0;
+  padding: 3px 4px;
+  gap: 7px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.apps-categories::-webkit-scrollbar {
+  display: none;
+}
+.apps-categories button,
+.apps-extra,
+.apps-connect {
+  flex-shrink: 0;
+  margin: 0;
+  min-height: 30px;
+  padding: 6px 12px;
+  background: var(--directory-chip);
+  color: var(--ink);
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 450;
+  white-space: nowrap;
+}
+.apps-categories button[aria-pressed='true'],
+.apps-extra[data-active='true'] {
+  background: var(--ink);
+  color: var(--directory);
+}
+.apps-categories button[aria-pressed='false']:hover,
+.apps-extra[data-active='false']:hover,
+.apps-connect:hover:not(:disabled) {
+  background: var(--hover);
+}
+.apps-extra {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 210px;
+}
+.apps-extra span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.apps-extra svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.apps-extra select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  padding: 0;
+}
+.apps-extra:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.apps-message {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--good);
+  background: var(--positive);
+  overflow-wrap: anywhere;
+}
+.apps-preview {
+  background: var(--directory-chip);
+  color: var(--muted);
+}
+.apps-preview b {
+  margin-right: 7px;
+  color: var(--secondary);
+}
+.apps-preview small {
+  display: inline;
+  font-size: 12px;
+}
+.apps-preview a {
+  color: var(--secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.apps-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 124px;
+  flex: 1;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 1px var(--gutter) 25px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--field-border) transparent;
+}
+.apps-scroll h3 {
+  flex-wrap: wrap;
+  margin: 24px 0 13px;
+  font-size: 15px;
+  font-weight: 500;
+  gap: 6px;
+}
+.apps-scroll h3 span {
+  color: var(--directory-quiet);
+  font-size: 13px;
+  font-weight: 450;
+}
+.apps-total {
+  margin-left: auto;
+  min-height: 22px;
+}
+.apps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+  row-gap: 10px;
+}
+.toolkit-card {
+  min-width: 0;
+  gap: 11px;
+}
+.toolkit-open {
+  flex: 1;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px 0;
+  border-radius: 12px;
+}
+.toolkit-open > svg.lucide {
+  width: 15px;
+  color: var(--directory-quiet);
+}
+.toolkit-open:hover strong,
+.toolkit-open:focus-visible strong {
+  color: var(--accent);
+}
+.toolkit-label {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  flex: 1;
+}
+.toolkit-label strong,
+.toolkit-label small {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 450;
+  line-height: 1.28;
+}
+.toolkit-label strong {
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+.toolkit-label small {
+  font-size: 13px;
+  color: var(--directory-quiet);
+}
+.apps-connect {
+  min-width: 82px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.apps-linked {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  background: var(--directory-chip);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--directory-quiet);
+  padding: 5px 8px;
+  font-weight: 450;
+}
+.apps-linked svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+button.apps-linked:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.apps-more {
+  display: flex;
+  margin: 24px auto 0;
+}
+.apps-empty {
+  max-width: 330px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 274px;
+  text-align: center;
+}
+.apps-empty > span {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  background: var(--directory-chip);
+  border-radius: 15px;
+}
+.apps-empty svg.lucide {
+  width: 24px;
+  height: 24px;
+}
+.apps-empty h3 {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+.apps-privacy {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--directory-line);
+  gap: 7px;
+}
+.apps-privacy svg.lucide {
+  width: 14px;
+}
+.apps-detail {
+  padding-top: 16px;
+}
+.apps-feature {
+  gap: 14px;
+}
+.apps-feature .app-mark {
+  width: 56px;
+  height: 56px;
+  flex-basis: 56px;
+  border-radius: 16px;
+}
+.apps-feature h2 {
+  flex: 1;
+  min-width: 0;
+}
+.apps-feature .apps-connect {
+  min-width: 106px;
+  min-height: 36px;
+  font-size: 14px;
+}
+.apps-detail h3 {
+  margin: 24px 0 8px;
+  font-size: 12.5px;
+  font-weight: 460;
+  color: var(--directory-quiet);
+  letter-spacing: 0;
+}
+.apps-detail p {
+  line-height: 1.55;
+  color: var(--directory-quiet);
+  margin: 12px 0;
+}
+.apps-detail .apps-intro {
+  font-size: 14px;
+}
+.apps-rows,
+.apps-example,
+.apps-permissions {
+  border-radius: 14px;
+  border: 1px solid var(--directory-line);
+  padding: 7px 14px;
+  overflow-wrap: anywhere;
+}
+.account-row {
+  min-width: 0;
+}
+.account-row-top,
+.account-identity,
+.account-manage,
+.account-actions,
+.account-rename > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.account-row-top {
+  justify-content: space-between;
+  min-height: 42px;
+  gap: 12px;
+}
+.account-identity {
+  min-width: 0;
+  gap: 4px;
+  line-height: 1.45;
+}
+.account-name {
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.account-name strong {
+  font-weight: 460;
+}
+.account-name span::before {
+  content: ' · ';
+}
+.account-name span {
+  color: var(--secondary);
+}
+.account-identity .icon {
+  width: 27px;
+  height: 27px;
+  flex-shrink: 0;
+  color: var(--quiet);
+}
+.account-identity .icon:hover {
+  color: var(--ink);
+}
+.account-identity .icon svg {
+  width: 13px;
+  height: 13px;
+}
+.account-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  margin-left: 3px;
+  color: var(--accent);
+}
+.account-default svg.lucide {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.account-connected {
+  color: var(--directory-green);
+  background: color-mix(in srgb, var(--directory-green) 9%, transparent);
+  padding: 3px 9px;
+  border-radius: 15px;
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.account-manage {
+  flex-shrink: 0;
+  gap: 5px;
+}
+.account-manage button {
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 470;
+  border-radius: 12px;
+  color: var(--secondary);
+  background: var(--directory-chip);
+}
+.account-manage button:hover:enabled {
+  color: var(--ink);
+  background: var(--hover);
+}
+.account-manage button:last-child {
+  color: var(--danger);
+}
+.account-manage button:last-child:hover:enabled {
+  background: var(--negative);
+}
+.account-add {
+  min-height: 42px;
+  color: var(--directory-quiet);
+  font-size: 13.5px;
+  font-weight: 440;
+  gap: 6px;
+}
+.account-add:hover:enabled {
+  color: var(--ink);
+}
+.account-add svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.apps-confirm,
+.account-rename {
+  background: var(--directory-chip);
+  border-radius: 11px;
+  padding: 14px;
+  margin: 5px 0 12px;
+}
+.apps-confirm small,
+.account-rename small {
+  margin: 4px 0 12px;
+  color: var(--secondary);
+}
+.apps-confirm > div,
+.account-rename > div,
+.account-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.account-rename label,
+.account-picker {
+  margin: 0;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.account-rename input,
+.account-picker select {
+  font-size: 14px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.apps-example {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.account-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.account-picker select {
+  flex: 1;
+  min-width: 0;
+  max-width: 340px;
+  color: var(--ink);
+  background: var(--directory-chip);
+  border: 0;
+  border-radius: 9px;
+  padding: 8px;
+}
+.account-actions .outline,
+.account-rename button,
+.apps-confirm button {
+  font-size: 13px;
+  padding: 7px 13px;
+  gap: 7px;
+  min-height: 34px;
+  border-radius: 20px;
+}
+.account-actions .outline {
+  background: var(--directory-chip);
+  border-color: transparent;
+}
+.account-actions .outline:hover:enabled {
+  background: var(--hover);
+}
+.account-actions svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.apps-permissions p {
+  margin: 7px 0;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.apps-permissions small {
+  margin-block: 8px;
+}
+.apps-permissions > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  border-top: 1px solid var(--directory-line);
+  font-size: 13px;
+}
+.apps-permissions > div span:last-child {
+  color: var(--directory-quiet);
+  text-align: right;
+}
+.apps-note {
+  margin-top: 17px;
+}
+@media (max-width: 695px) {
+  dialog[aria-label='Connected apps'] {
+    --gutter: 18px;
+    width: calc(100% - 18px);
+    max-height: 94dvh;
+  }
+  dialog[aria-label='Connected apps'] > section {
+    height: min(790px, calc(94dvh - 2px));
+  }
+  .apps-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .apps-stack .app-mark:nth-child(n + 3) {
+    display: none;
+  }
+  .apps-top {
+    padding-right: 33px;
+    margin-left: -7px;
+  }
+  .apps-search input,
+  .account-rename input,
+  .account-picker select {
+    font-size: 16px;
+  }
+  .apps-categories {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .apps-categories button,
+  .apps-extra {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+  .apps-extra {
+    max-width: 164px;
+  }
+  .toolkit-open {
+    padding-block: 7px;
+  }
+
+  .apps-categories button,
+  .apps-extra {
+    min-height: 34px;
+  }
+  .apps-feature .apps-connect {
+    min-width: 78px;
+  }
+  .apps-detail {
+    padding-top: 12px;
+  }
+  .apps-detail h3 {
+    margin-top: 24px;
+  }
+  .apps-rows,
+  .apps-example,
+  .apps-permissions {
+    padding-inline: 11px;
+  }
+  .account-row-top {
+    min-height: 48px;
+    gap: 6px;
+  }
+  .account-identity .icon {
+    width: 29px;
+    height: 34px;
+  }
+  .account-default span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .account-name span {
+    display: block;
+    color: var(--directory-quiet);
+    font-size: 12px;
+  }
+  .account-name span::before {
+    content: none;
+  }
+  .account-row-top {
+    padding-block: 5px;
+  }
+  .account-connected {
+    font-size: 11.5px;
+  }
+  .account-row-top:has(.account-manage) {
+    flex-wrap: wrap;
+    padding: 6px 0;
+  }
+  .account-manage {
+    margin: 0 0 4px;
+  }
+  .account-manage button {
+    min-height: 34px;
+  }
+  .account-picker {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .account-actions {
+    gap: 6px;
+  }
+  .account-actions .outline {
+    padding-inline: 9px;
+    min-height: 37px;
+    font-size: 12px;
+    flex: 1;
+  }
+}
+@media (max-width: 405px) {
+  .apps-rows .account-identity {
+    gap: 0;
+  }
+  .apps-scroll h3 {
+    font-size: 14px;
+  }
+  .apps-detail h3 {
+    font-size: 12.5px;
+  }
+  .apps-shell h2 {
+    font-size: 17px;
+  }
+  .apps-total,
+  .apps-total span {
+    font-size: 12px;
+  }
+  .apps-open-connected {
+    font-size: 12.5px;
+  }
+  .apps-connect {
+    min-width: 72px;
+  }
+}
+@media (max-width: 360px) {
+  .apps-stack {
+    display: none;
+  }
+  .account-actions .outline {
+    flex-basis: 100%;
+  }
+  .apps-open-connected {
+    font-size: 12px;
+  }
+}

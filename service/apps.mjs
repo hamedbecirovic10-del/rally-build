@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto'
+import { lookupIntent, liveNames, eligible, privateList } from './lookups.mjs'
+import { contextIntent, privateContext } from './app-context.mjs'
+import { hash } from './ledger-core.mjs'
 
 const BASE = 'https://backend.composio.dev/api/v3.1'
 const LABELS = new Map([
@@ -10,15 +12,59 @@ const LABELS = new Map([
   ['slack', 'Slack'],
 ])
 const id = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
-const slug = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,99}$/.test(value)
+const slug = (value) => typeof value === 'string' && /^[a-z0-9_][a-z0-9_-]{0,99}$/.test(value)
+const hosts = new Map([
+  ['googlecalendar', 'www.googleapis.com'],
+  ['gmail', 'gmail.googleapis.com'],
+  ['outlook', 'graph.microsoft.com'],
+  ['slack', 'slack.com'],
+  ['github', 'api.github.com'],
+  ['todoist', 'api.todoist.com'],
+])
+
+function validEndpoint(app, endpoint) {
+  if (typeof endpoint !== 'string' || /[\s\\#]/.test(endpoint)) return false
+  if (/^\/(?!\/)/.test(endpoint)) return true
+  const url = URL.parse(endpoint)
+  return url?.protocol === 'https:' && url.host === hosts.get(app) && !url.username && !url.password
+}
+
+// Composio documents displayName as the read-only, provider-side identity.
+// Never copy the connection state, provider response or auth config into the UI.
+function accountLabel(entry) {
+  for (const value of [entry.state?.val?.displayName, entry.alias, entry.word_id]) {
+    if (typeof value !== 'string' || !/^[\p{L}\p{M}\p{N} ._@+’'()-]{1,96}$/u.test(value)) continue
+    const text = value.trim()
+    if (
+      !text ||
+      /(?:\b(?:token|bearer|password|secret|authorization)\b|\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|ya29\.|eyJ|AIza|AKIA|api[_-]?key)|[a-zA-Z0-9]{28})/i.test(
+        text,
+      )
+    )
+      continue
+    return text
+  }
+}
 
 function owner(user) {
   if (typeof user !== 'string' || !user.trim()) throw new Error('Sign in to manage apps.')
-  return 'rally_' + createHash('sha256').update(user).digest('hex')
+  return 'rally_' + hash(user)
 }
 
 function unavailable() {
   throw new Error('Could not verify the connected app. Check your connection and try again.')
+}
+
+function uncertain() {
+  throw Object.assign(new Error('Delivery could not be confirmed. Check the app before trying again.'), {
+    code: 'DELIVERY_UNCERTAIN',
+  })
+}
+
+function checkStatus(status, dispatch) {
+  if (Number.isInteger(status) && status >= 200 && status < 300) return
+  if (dispatch && !(status >= 400 && status < 500 && status !== 408 && status !== 499)) uncertain()
+  unavailable()
 }
 
 function instant(value) {
@@ -68,41 +114,90 @@ function calendarRanges(data, window) {
 }
 
 function summary(item) {
+  const noAuth = Boolean(item.no_auth || item.is_no_auth || item.meta?.isNoAuth)
+  const categories = Array.isArray(item.meta?.categories)
+    ? item.meta.categories
+        .map((c) => c?.name)
+        .filter((c) => typeof c === 'string' && c.length <= 64)
+        .slice(0, 20)
+    : []
+  const description =
+    typeof item.meta?.description === 'string'
+      ? item.meta.description
+          .replace(/[\p{C}\s]+/gu, ' ')
+          .trim()
+          .slice(0, 220)
+      : ''
   return {
     slug: item.slug,
     name: LABELS.get(item.slug) || String(item.name || item.slug).slice(0, 100),
-    connectable: item.enabled !== false && !item.is_no_auth && !item.meta?.isNoAuth,
+    connectable: item.enabled !== false && !noAuth && !item.deprecated?.is_deprecated,
+    ...(noAuth && { noAuth }),
+    ...(categories.length && { categories }),
+    ...(description && { description }),
   }
 }
 
-export function createApps({ guard, consent, env = process.env, transport = fetch }) {
+function customAuth(env, app) {
+  if (!env.COMPOSIO_AUTH_CONFIGS) return {}
+  let map
+  try {
+    map = JSON.parse(env.COMPOSIO_AUTH_CONFIGS)
+  } catch {
+    unavailable()
+  }
+  if (!map || Array.isArray(map) || typeof map !== 'object') unavailable()
+  if (!Object.hasOwn(map, app)) return {}
+  if (!id(map[app])) unavailable()
+  return { auth_configs: { [app]: map[app] } }
+}
+
+export function createApps({ guard, env = process.env, transport = fetch }) {
   const key = env.COMPOSIO_API_KEY?.trim()
-  const catalogCache = new Map()
+  let catalogCache
+  let directory = new Map()
+  let names
   const revoked = new Set()
 
-  async function api(path, body, method = body ? 'POST' : 'GET') {
+  async function api(path, body, method = body ? 'POST' : 'GET', dispatch = false) {
     if (!key) throw new Error('App connections are disabled.')
+    let encoded
     try {
-      const result = await transport(BASE + path, {
+      encoded = body && JSON.stringify(body)
+    } catch {
+      unavailable()
+    }
+    let result, payload
+    try {
+      result = await transport(BASE + path, {
         method,
         headers: { 'x-api-key': key, 'content-type': 'application/json' },
-        body: body && JSON.stringify(body),
+        body: encoded,
         signal: AbortSignal.timeout(9000),
         redirect: 'error',
       })
-      if (!result.ok) unavailable()
-      if (result.status === 204) return {}
-      const payload = await result.json()
-      if (!payload || payload.error || payload.success === false) unavailable()
-      return payload
+      if (result.ok) payload = result.status === 204 ? {} : await result.json()
     } catch {
-      // Never pass through provider error bodies, OAuth URLs, user data or API keys.
+      // Do not retry a dispatch or expose provider error bodies or credentials.
+      if (dispatch) uncertain()
       unavailable()
     }
+    checkStatus(result.status, dispatch)
+    if (!payload || typeof payload !== 'object') {
+      if (dispatch) uncertain()
+      unavailable()
+    }
+    if (payload.error || payload.success === false || payload.successful === false) unavailable()
+    return payload
   }
 
-  async function session(uid) {
-    const { session_id } = await api('/tool_router/session', { user_id: uid })
+  async function session(uid, app) {
+    const { session_id } = await api('/tool_router/session', {
+      user_id: uid,
+      ...customAuth(env, app),
+      instant: false,
+      multi_account: { enable: true, max_accounts_per_toolkit: 10, require_explicit_selection: true },
+    })
     if (!id(session_id)) unavailable()
     return '/tool_router/session/' + session_id
   }
@@ -110,7 +205,7 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
   async function pages(path, args, convert) {
     const output = []
     const seen = new Set()
-    const params = new URLSearchParams({ ...args, limit: 50 })
+    const params = new URLSearchParams({ limit: 50, ...args })
     do {
       const { items, next_cursor } = await api(path + '?' + params)
       if (!Array.isArray(items)) unavailable()
@@ -122,38 +217,57 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     } while (true)
   }
 
-  async function catalog(uid) {
-    // Cache only presentation fields, never session IDs or connection metadata.
-    const current = catalogCache.get(uid)
-    if (current?.expires > Date.now()) return current.items
-    if (catalogCache.size >= 100) catalogCache.delete(catalogCache.keys().next().value)
-    const items = session(uid).then((root) =>
-      pages(root + '/toolkits', {}, (item) => slug(item?.slug) && summary(item)),
-    )
-    catalogCache.set(uid, { expires: Date.now() + 600000, items })
+  // The project directory has no account state. A fresh member-scoped session
+  // checks availability again before an authorization link can be issued.
+  async function catalog() {
+    if (catalogCache?.expires > Date.now()) return catalogCache.items
+    const items = pages('/toolkits', { limit: 1000 }, (item) => slug(item?.slug) && summary(item))
+    catalogCache = { expires: Date.now() + 600000, items }
     try {
-      return await items
+      const result = await items
+      directory = new Map(result.map((item) => [item.slug, item.name]))
+      names = liveNames(result)
+      return result
     } catch (error) {
-      catalogCache.delete(uid)
+      catalogCache = undefined
       throw error
     }
   }
 
   async function accounts(uid) {
-    return pages('/connected_accounts', { user_ids: uid, statuses: 'ACTIVE' }, (entry) => {
-      const app = entry?.toolkit?.slug
-      if (
-        !id(entry?.id) ||
-        !slug(app) ||
-        entry.user_id !== uid ||
-        entry.status !== 'ACTIVE' ||
-        entry.is_disabled ||
-        entry.auth_config?.is_disabled ||
-        (entry.experimental?.account_type || 'PRIVATE') !== 'PRIVATE'
-      )
-        return
-      return { id: entry.id, slug: app, name: LABELS.get(app) || app }
-    })
+    const active = await pages(
+      '/connected_accounts',
+      { user_ids: uid, statuses: 'ACTIVE', account_type: 'PRIVATE' },
+      (entry) => {
+        const app = entry?.toolkit?.slug
+        if (
+          !id(entry?.id) ||
+          entry.id === 'instant_account' ||
+          !slug(app) ||
+          entry.user_id !== uid ||
+          entry.status !== 'ACTIVE' ||
+          entry.is_disabled ||
+          entry.auth_config?.is_disabled ||
+          (entry.experimental?.account_type ?? 'PRIVATE') !== 'PRIVATE' ||
+          (entry.account_type ?? 'PRIVATE') !== 'PRIVATE'
+        )
+          return
+        const label = accountLabel(entry)
+        return {
+          id: entry.id,
+          slug: app,
+          name: LABELS.get(app) || directory.get(app) || app,
+          ...(label && { label }),
+        }
+      },
+    )
+    const unique = new Map()
+    for (const item of active) {
+      const previous = unique.get(item.id)
+      if (previous && previous.slug !== item.slug) unavailable()
+      if (!revoked.has(item.id) && !previous?.label) unique.set(item.id, item)
+    }
+    return [...unique.values()]
   }
 
   async function manage(user, body) {
@@ -164,10 +278,10 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
       if (action === 'connections') return { configured: false, accounts: [] }
       throw new Error('App connections are disabled.')
     }
-    if (action === 'catalog') return { configured: true, items: await catalog(uid) }
+    if (action === 'catalog') return { configured: true, items: await catalog() }
     if (action === 'connections') return { configured: true, accounts: await accounts(uid) }
     if (action === 'connect' && slug(body.slug)) {
-      const root = await session(uid)
+      const root = await session(uid, body.slug)
       const { items } = await api(root + '/toolkits?toolkits=' + body.slug)
       if (
         !Array.isArray(items) ||
@@ -185,62 +299,161 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     if (action === 'disconnect' && id(body.accountId)) {
       const owned = await accounts(uid)
       const target = owned.find((item) => item.id === body.accountId)
-      if (!target) unavailable()
+      if (!target || revoked.has(target.id)) unavailable()
       revoked.add(target.id)
-      await api('/connected_accounts/' + target.id, undefined, 'DELETE')
-      return { configured: true, accounts: owned.filter((item) => item.id !== target.id) }
+      try {
+        await api('/connected_accounts/' + target.id, undefined, 'DELETE')
+      } catch (error) {
+        revoked.delete(target.id)
+        throw error
+      }
+      return {
+        configured: true,
+        disconnected: target.slug,
+        accounts: owned.filter((item) => !revoked.has(item.id)),
+      }
     }
     throw new Error('Invalid app request.')
   }
 
-  // Account IDs are resolved server-side from current ownership, never accepted from an agent.
-  async function reader(user, room, app) {
-    function check() {
-      guard(user, room)
-      if (app === 'googlecalendar' && consent(user, room) !== true) throw new Error('Calendar access is off.')
-    }
-    check()
-    const owned = (await accounts(owner(user))).filter((item) => item.slug === app)
-    if (owned.length !== 1) throw new Error('Connect exactly one account for this app.')
-    const account = owned[0].id
-    const validate = () => {
-      check()
-      if (revoked.has(account)) unavailable()
-    }
-    return async (endpoint, body) => {
-      validate()
-      const reply = await api('/tools/execute/proxy', {
-        connected_account_id: account,
-        endpoint,
-        method: body ? 'POST' : 'GET',
-        body,
-      })
-      validate()
-      if (reply.status !== 200 || !reply.data || reply.data.error || reply.data.errors?.length) unavailable()
-      return reply.data
-    }
+  async function ownedIds(user, room, app) {
+    guard(user, room)
+    if (!slug(app)) unavailable()
+    const active = await accounts(owner(user))
+    guard(user, room)
+    return active
+      .filter((item) => item.slug === app && !revoked.has(item.id))
+      .map((item) => item.id)
+      .sort()
   }
 
-  async function free(user, room, slots) {
+  // This capability stays on the server. An account ID supplied by the UI is
+  // only a selector within the authenticated member's own active connections.
+  function pinned(user, room, app, account) {
+    function validate() {
+      guard(user, room)
+      if (revoked.has(account)) unavailable()
+    }
+    function after(dispatch) {
+      try {
+        validate()
+      } catch (error) {
+        if (dispatch) uncertain()
+        throw error
+      }
+    }
+    async function proxy(endpoint, body, method = body ? 'POST' : 'GET', dispatch = method !== 'GET') {
+      if (!validEndpoint(app, endpoint) || !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method))
+        unavailable()
+      validate()
+      const reply = await api(
+        '/tools/execute/proxy',
+        {
+          connected_account_id: account,
+          endpoint,
+          method,
+          body,
+        },
+        'POST',
+        dispatch,
+      )
+      after(dispatch)
+      checkStatus(reply.status, dispatch)
+      const data = reply.data
+      if ((reply.status === 202 || reply.status === 204) && (data == null || data === '')) return {}
+      if (data?.error || data?.ok === false || data?.success === false) unavailable()
+      if (data == null || data === '' || data.errors?.length) {
+        if (dispatch) uncertain()
+        unavailable()
+      }
+      return data
+    }
+    async function execute(tool, version, args, dispatch = true) {
+      if (
+        typeof tool !== 'string' ||
+        !/^[A-Z0-9_]{3,140}$/.test(tool) ||
+        !tool.startsWith(app.toUpperCase() + '_') ||
+        typeof version !== 'string' ||
+        !/^\d{8}_\d+$/.test(version) ||
+        !args ||
+        typeof args !== 'object' ||
+        Array.isArray(args)
+      )
+        unavailable()
+      validate()
+      const result = await api(
+        '/tools/execute/' + tool,
+        {
+          connected_account_id: account,
+          user_id: owner(user),
+          version,
+          arguments: args,
+        },
+        'POST',
+        dispatch,
+      )
+      after(dispatch)
+      if (result.data?.error || result.data?.ok === false || result.data?.success === false) unavailable()
+      if (result.successful !== true || result.data == null || result.data.errors?.length) {
+        if (dispatch) uncertain()
+        unavailable()
+      }
+      return result.data
+    }
+    validate()
+    return { validate, proxy, execute }
+  }
+
+  async function authorized(user, room, app, accountId) {
+    const ids = await ownedIds(user, room, app)
+    if (accountId == null && ids.length !== 1)
+      throw Object.assign(new Error('Choose a connected account.'), { code: 'ACCOUNT_REQUIRED' })
+    const selected = accountId ?? ids[0]
+    if (!ids.includes(selected)) unavailable()
+    return pinned(user, room, app, selected)
+  }
+
+  async function free(user, room, slots, fingerprint) {
     const { proposed, windows } = proposedWindows(slots)
-    const read = await reader(user, room, 'googlecalendar')
+    const ids = await ownedIds(user, room, 'googlecalendar')
+    if (
+      !ids.length ||
+      (ids.length > 1 && !fingerprint) ||
+      (fingerprint !== undefined && fingerprint !== hash(JSON.stringify(ids)))
+    )
+      unavailable()
+    const calendars = ids.map((account) => pinned(user, room, 'googlecalendar', account))
     const busy = []
     for (const window of windows) {
-      const data = await read('https://www.googleapis.com/calendar/v3/freeBusy', {
+      const body = {
         items: [{ id: 'primary' }],
         timeMin: new Date(window.start).toISOString(),
         timeMax: new Date(window.end).toISOString(),
-      })
-      busy.push(...calendarRanges(data, window))
+      }
+      const ranges = await Promise.all(
+        calendars.map(async (calendar) => {
+          const data = await calendar.proxy(
+            'https://www.googleapis.com/calendar/v3/freeBusy',
+            body,
+            'POST',
+            false,
+          )
+          return calendarRanges(data, window)
+        }),
+      )
+      // A disconnect during another account's request invalidates the combined result.
+      for (const calendar of calendars) calendar.validate()
+      for (const intervals of ranges) busy.push(...intervals)
     }
     return proposed.map(
       (slot) => !busy.some((interval) => interval.start < slot.end && interval.end > slot.start),
     )
   }
 
-  async function count(user, room, app) {
+  async function count(user, room, app, accountId) {
     if (app !== 'github' && app !== 'gmail') throw new Error('Unsupported private count.')
-    const read = await reader(user, room, app)
+    const { proxy } = await authorized(user, room, app, accountId)
+    const read = (endpoint, body) => proxy(endpoint, body, body ? 'POST' : 'GET', false)
     const result =
       app === 'github'
         ? (
@@ -255,5 +468,33 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     return result
   }
 
-  return { manage, free, count }
+  async function lookup(user, room, { app, resource }, select, accountId) {
+    if (!slug(app) || ['googlecalendar', 'gmail', 'github'].includes(app)) unavailable()
+    const { execute, validate } = await authorized(user, room, app, accountId)
+    const { items } = await api(
+      '/tools?' + new URLSearchParams({ toolkit_slug: app, tags: 'readOnlyHint', limit: 100 }),
+    )
+    validate()
+    if (!Array.isArray(items)) unavailable()
+    const options = items.filter((t) => eligible(t, app, resource)).slice(0, 8)
+    if (!options.length) return 'This app has no supported read-only list for that request.'
+    const pick = await select({ app, resource, choices: options.map((t) => t.slug) })
+    if (!Number.isInteger(pick) || pick < 0 || pick >= options.length)
+      return 'I couldn’t choose a safe lookup. Try naming one app and one type of item.'
+    const tool = options[pick]
+    const data = await execute(tool.slug, tool.version, {}, false)
+    return privateList(data, resource)
+  }
+  return {
+    manage,
+    free,
+    count,
+    lookup,
+    contextIntent: (text) => contextIntent(text, names),
+    context: (user, room, query, options) =>
+      privateContext(user, room, query, options, { guard, api, pinned }),
+    authorized,
+    intent: (text) => lookupIntent(text, names),
+    known: (slug) => directory.has(slug),
+  }
 }

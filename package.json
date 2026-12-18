@@ -12,20 +12,55 @@
     "stop": "node --env-file-if-exists=.env.rally service/start.mjs stop",
     "reset": "node --env-file-if-exists=.env.rally service/start.mjs reset",
     "test": "node --test test/*.test.mjs",
+    "judge": "node test/judge-check.mjs",
     "rehearse": "node test/rehearsal.mjs",
     "onboarding": "node test/onboarding.mjs",
-    "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\""
+    "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",
+    "messaging": "node test/messaging.mjs",
+    "approvals": "node test/approvals.mjs && node test/approval-calendar.mjs && node test/multiple-accounts.mjs",
+    "deploy:api": "node --env-file=.env.deploy --env-file=.env.account0 node_modules/wrangler/bin/wrangler.js deploy --secrets-file .env.hosted",
+    "computer": "node test/computer-ui.mjs",
+    "deploy:web": "npm run build && node scripts/deploy-web.mjs",
+    "check:host": "node scripts/check-host.mjs",
+    "landing": "node test/landing.mjs",
+    "auth": "node test/auth-ui.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "group-call": "node test/group-call-ui.mjs",
+    "voice-notes": "node test/voice-note-ui.mjs",
+    "voice:openai": "node test/openai-voice-ui.mjs",
+    "task-review": "node test/task-review-ui.mjs",
+    "consensus": "node test/consensus-ui.mjs",
+    "voice": "node test/voice-ui.mjs",
+    "mazed": "node scripts/mazed.mjs",
+    "chat-files": "node test/chat-files.mjs",
+    "profiles": "node test/profile-ui.mjs",
+    "history": "node test/history-ui.mjs",
+    "channels": "node scripts/channels.mjs",
+    "meetups": "node test/meetups.mjs",
+    "memory": "node test/memory.mjs",
+    "mobile": "node test/mobile.mjs"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^3.0.0",
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "cheerio": "^1.2.0",
     "ipaddr.js": "^2.5.0",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^1.94.0",
     "playwright-core": "^1.66.1",
+    "puppeteer-core": "^26.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vite": "^8.4.4"
+    "sharp": "^0.35.6",
+    "vite": "^8.4.4",
+    "ws": "^8.23.3"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "miniflare": "^5.20261216.0",
+    "prettier": "^3.10.3",
+    "wrangler": "^4.176.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }

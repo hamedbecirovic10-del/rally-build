@@ -1,0 +1,559 @@
+dialog[aria-label='My computer'] {
+  width: min(940px, calc(100% - 24px));
+  max-height: 94dvh;
+}
+dialog[aria-label='My computer'] > section {
+  padding: 18px 22px;
+}
+dialog[aria-label='My computer'] header {
+  margin-bottom: 3px;
+}
+.computer-private,
+.computer-bar,
+.computer-url,
+.computer-title,
+.computer-tools,
+.computer-controls,
+.computer-loading,
+.computer-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.computer-private {
+  color: var(--accent);
+  font-size: 12px;
+  gap: 6px;
+  white-space: nowrap;
+  margin: 0 0 16px;
+}
+.computer-private svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.computer-private span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: auto;
+  color: var(--muted);
+}
+.computer-bar {
+  gap: 4px;
+  padding-bottom: 12px;
+}
+.computer-bar > .icon,
+.computer-controls .icon {
+  flex-shrink: 0;
+}
+.computer-url {
+  background: var(--field);
+  border-radius: 24px;
+  padding: 3px 4px 3px 12px;
+  color: var(--quiet);
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+}
+.computer-url:focus-within {
+  border-color: var(--accent);
+}
+.computer-url input,
+.computer-url input:focus {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  min-width: 0;
+  color: var(--ink);
+  background: none;
+  flex: 1;
+  font-size: 13px;
+}
+.computer-url .icon {
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--canvas);
+  height: 30px;
+  width: 30px;
+}
+.computer-error {
+  color: var(--danger);
+  padding: 4px 0 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.computer-frame {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: clamp(280px, 94dvh - 289px, 566px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--canvas);
+  overflow: hidden;
+}
+.computer-screen {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: auto;
+  overscroll-behavior: contain;
+  place-items: center;
+  min-height: 0;
+}
+.computer-screen img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+  min-height: 0;
+}
+.computer-screen.zoom {
+  display: block;
+}
+.computer-screen.zoom img {
+  width: 1200px;
+  height: auto;
+  max-width: none;
+}
+.computer-start {
+  align-self: center;
+  justify-self: center;
+  max-width: 430px;
+  padding: 16px;
+  text-align: center;
+}
+.computer-start .bot {
+  display: block;
+  margin: auto;
+}
+.computer-start h3 {
+  margin: 18px 0 8px;
+  justify-content: center;
+  font-size: 19px;
+}
+.computer-start p {
+  color: var(--muted);
+  margin: 7px 0 20px;
+  line-height: 1.55;
+}
+.computer-start .outline {
+  border-radius: 22px;
+}
+.computer-loading {
+  position: absolute;
+  inset: auto auto 15px 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 22px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 7px 12px;
+  font-size: 12px;
+  box-shadow: var(--shadow);
+}
+.computer-tools {
+  gap: 16px;
+  padding-top: 14px;
+}
+.computer-title {
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+  color: var(--quiet);
+}
+.computer-title > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.computer-title b,
+.computer-title small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.computer-title b {
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 13.5px;
+}
+.computer-title small {
+  font-size: 12px;
+}
+.computer-controls {
+  gap: 4px;
+}
+.computer-stop.outline {
+  font-size: 12px;
+  min-height: 35px;
+  border-radius: 18px;
+  padding: 7px 12px;
+  color: var(--secondary);
+}
+.computer-stop.outline:hover:enabled {
+  background: var(--negative);
+  color: var(--danger);
+}
+.computer-stop svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.conversation .composer > .computer-trigger {
+  grid-area: 2/3;
+  justify-self: start;
+  margin-left: 38px;
+}
+.rail .rail-computer {
+  margin: 16px 0 0;
+}
+@media (max-width: 650px) {
+  dialog[aria-label='My computer'] > section {
+    padding: 14px;
+  }
+  .computer-private {
+    margin-bottom: 10px;
+  }
+  .computer-url input,
+  .computer-url input:focus {
+    font-size: 16px;
+  }
+  .computer-url > svg {
+    display: none;
+  }
+  .computer-url input::placeholder {
+    font-size: 13px;
+  }
+  .computer-tools {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px 0;
+  }
+  .computer-title {
+    flex-basis: 100%;
+  }
+  .computer-controls {
+    gap: 1px;
+  }
+  .computer-frame {
+    height: clamp(280px, 94dvh - 336px, 426px);
+  }
+  .computer-frame:has(.computer-screen:not(.zoom)) {
+    aspect-ratio: 1200 / 760;
+    height: auto;
+  }
+  .computer-start h3 {
+    font-size: 17px;
+  }
+  .computer-start p {
+    font-size: 13px;
+  }
+  .computer-stop.outline {
+    min-height: 38px;
+  }
+}
+@media (max-width: 350px) {
+  .computer-stop svg {
+    display: none;
+  }
+}
+
+.computer-tabs {
+  background: var(--canvas);
+  display: flex;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  border-radius: 22px;
+  margin-bottom: 14px;
+}
+.computer-tabs button {
+  font-size: 13px;
+  font-weight: 550;
+  padding: 8px 15px;
+  border-radius: 18px;
+  color: var(--muted);
+}
+.computer-tabs button:hover {
+  color: var(--ink);
+}
+.computer-tabs [aria-selected='true'] {
+  background: var(--pill);
+  color: var(--ink);
+}
+.computer-tabs svg.lucide {
+  height: 15px;
+  width: 15px;
+}
+.shell-title,
+.shell-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shell-title {
+  color: var(--ink);
+  padding: 4px 4px 2px;
+  font-size: 14px;
+}
+.shell-title span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.shell-safety {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 2px 4px 14px;
+}
+.shell-screen {
+  display: flex;
+  flex-direction: column;
+  height: clamp(272px, 94dvh - 299px, 566px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--canvas);
+  font:
+    13.5px/1.6 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+.shell-log {
+  flex: 1;
+  padding: 16px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
+  white-space: pre-wrap;
+  border-radius: inherit;
+}
+.shell-log:focus-visible {
+  outline: 1px solid var(--focus);
+}
+.shell-log p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 72ch;
+}
+.shell-entry + .shell-entry {
+  margin-top: 16px;
+}
+.shell-prompt span,
+.shell-entry span {
+  color: var(--accent);
+  font-weight: 650;
+}
+.shell-entry small {
+  color: var(--danger);
+}
+.shell-entry pre {
+  font: inherit;
+  color: var(--secondary);
+  margin: 3px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shell-entry .bot {
+  margin-top: 12px;
+}
+.shell-prompt {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px 10px 18px;
+}
+.shell-prompt input,
+.shell-prompt input:focus {
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  font: inherit;
+  caret-color: var(--accent);
+}
+.shell-prompt .icon {
+  background: var(--ink);
+  color: var(--canvas);
+  height: 30px;
+  flex-shrink: 0;
+  width: auto;
+  padding: 0 10px;
+  font:
+    550 12px system-ui,
+    sans-serif;
+  border-radius: 16px;
+  gap: 5px;
+}
+.shell-stop {
+  margin-left: auto;
+}
+.shell .computer-error {
+  font-family: system-ui, sans-serif;
+  margin: 0 18px;
+}
+@media (max-width: 650px) {
+  .shell-prompt input,
+  .shell-prompt input:focus {
+    font-size: 16px;
+  }
+  .shell .computer-tools {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .shell .computer-tools .icon {
+    flex-shrink: 0;
+  }
+}
+
+.computer-links-trigger {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 18px;
+  color: var(--secondary);
+  font-size: 13px;
+  gap: 5px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.computer-links-trigger svg.lucide,
+.computer-links svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.computer-links-trigger:hover,
+.computer-links-trigger[aria-expanded='true'] {
+  background: var(--field);
+  color: var(--accent);
+}
+.computer-links {
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.computer-links button {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 12px;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+.computer-links button:hover:enabled {
+  background: var(--field);
+}
+.computer-links button span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.computer-links button b,
+.computer-links button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.computer-links button b {
+  font-weight: 550;
+}
+.computer-links button small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-links button svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .computer-links-trigger {
+    padding: 0 5px;
+  }
+  .computer-links-trigger span {
+    display: none;
+  }
+}
+
+.computer-starters,
+.shell-starters > div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.computer-starters {
+  justify-content: center;
+}
+.computer-starters button.outline {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.shell-starters button {
+  background: var(--field);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.shell-starters button:hover:enabled {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.shell-starters > div {
+  margin: 14px 0;
+}
+.shell-starters p:last-child {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.shell-log {
+  cursor: text;
+}
+.shell-entry .shell-ok {
+  color: var(--good);
+}
+.shell-prompt {
+  border-radius: 0 0 14px 14px;
+}
+.shell-prompt:focus-within {
+  background: var(--field);
+  border-color: var(--accent);
+}
+.shell-prompt input {
+  min-width: 0;
+  flex: 1;
+}
+.shell-prompt .icon svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 500px) {
+  .computer-start {
+    padding: 12px;
+  }
+  .computer-start p {
+    margin-bottom: 12px;
+  }
+  .computer-starters button.outline {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .computer-starters button.outline svg {
+    display: none;
+  }
+  .shell-starters button {
+    padding: 5px 8px;
+  }
+}
+.shell-prompt .icon:hover:enabled,
+.computer-url .icon:hover:enabled {
+  background: var(--ink);
+  color: var(--canvas);
+  opacity: 0.86;
+}
