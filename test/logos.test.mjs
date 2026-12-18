@@ -202,3 +202,39 @@ test('single embedded PNG marks are decoded as pixels and external or disguised 
     rasterizeLogo(envelope('data:image/png;base64,' + Buffer.from(vector).toString('base64'))),
   )
 })
+
+async function verifyMargin(image, label) {
+  const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { width, height, channels } = info
+  assert.deepEqual([width, height, channels], [96, 96, 4], label)
+  let pixels = 0
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (!data[(y * width + x) * 4 + 3]) continue
+      pixels++
+      if (x < 6 || x >= 90 || y < 6 || y >= 90) assert.fail(label + ' touches the transparent gutter')
+    }
+  assert(pixels > 0, label + ' has no visible pixels')
+}
+test('all bundled logos have transparent padding on every edge', async () => {
+  const { default: slugs } = await import('../web/logo-slugs.json', { with: { type: 'json' } })
+  for (const slug of slugs)
+    await verifyMargin(new URL('../web/public/assets/logos/' + slug + '.png', import.meta.url).pathname, slug)
+})
+test('on-demand marks retain the entire artwork and aspect ratio, including corners', async () => {
+  const wide = await rasterizeLogo(
+    Buffer.from(
+      '<svg viewBox="0 0 84 42"><rect width="84" height="42" fill="#0055ff"/><rect x="0" y="0" width="3" height="3" fill="red"/><rect x="81" y="39" width="3" height="3" fill="yellow"/></svg>',
+    ),
+  )
+  await verifyMargin(wide, 'wide')
+  const data = await sharp(wide).raw().toBuffer()
+  const rgb = (x, y) => [...data.subarray((y * 96 + x) * 4, (y * 96 + x) * 4 + 3)]
+  assert(rgb(7, 28)[0] > 200)
+  assert(rgb(88, 67)[1] > 200)
+  assert.equal(data[(25 * 96 + 48) * 4 + 3], 0)
+  const png = await sharp({ create: { width: 24, height: 96, channels: 3, background: '#ff1133' } })
+    .png()
+    .toBuffer()
+  await verifyMargin(await rasterizeLogo(png), 'portrait')
+})

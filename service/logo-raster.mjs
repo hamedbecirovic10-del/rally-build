@@ -134,10 +134,13 @@ export async function rasterizeLogo(input) {
     !['png', 'svg'].includes(meta.format)
   )
     invalid()
+  // Preserve the complete source canvas, including transparent edges and fine
+  // strokes. A transparent gutter keeps every mark inside the tile at small sizes.
   const square = await image
+    .toColourspace('srgb')
     .ensureAlpha()
-    .trim({ background: '#00000000', threshold: 3 })
-    .resize(96, 96, { fit: 'contain', background: '#00000000' })
+    .resize(84, 84, { fit: 'contain', background: '#00000000' })
+    .extend({ top: 6, bottom: 6, left: 6, right: 6, background: '#00000000' })
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { data, info } = square

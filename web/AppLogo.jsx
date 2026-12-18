@@ -14,7 +14,7 @@ export function AppLogo({ app }) {
   const slug = String(app.slug || '').toLowerCase()
   const [failed, setFailed] = useState(null)
   const bundled = local.has(slug)
-  const src = bundled ? '/assets/logos/' + slug + '.png' : '/api/logo?slug=' + encodeURIComponent(slug)
+  const src = bundled ? '/assets/logos/' + slug + '.png' : '/api/logo?v=2&slug=' + encodeURIComponent(slug)
   const fallback = failed === src || !/^[a-z0-9_-]{1,100}$/.test(slug)
   return (
     <span aria-hidden="true" className={'toolkit-icon app-mark' + (fallback ? ' app-mark-initials' : '')}>

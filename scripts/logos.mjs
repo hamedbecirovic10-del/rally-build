@@ -18,6 +18,7 @@ const bundled = new Set([
   'whatsapp',
   'zoom',
   'trello',
+  'todoist',
   'googledocs',
   'googleslides',
   'google_maps',
