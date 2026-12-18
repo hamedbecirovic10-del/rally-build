@@ -39,10 +39,12 @@ import {
 import { Bot, Portrait } from './avatars'
 import { Brand, Icon, Modal, Spin, ThemeToggle } from './ui'
 import { GroupPhoto, ProfilePhoto } from './art'
+import { Meetups } from './meetups'
 import { MobileHome, PhotoEditor, CreateItem, RoomHeader, QuickActions, PlanFacts } from './mobile'
 import '@fontsource-variable/dm-sans'
 import './styles.css'
 import './mobile.css'
+import './meetups.css'
 
 async function request(path, body, previousTag) {
   const res = await fetch('/api/' + path, {
@@ -441,6 +443,22 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
           <LockKeyhole />
           Only you and Rally can see this chat. You can ask Rally to share with the group.
         </div>
+      )}
+      {((!direct && !!r.meetups?.active) || (direct && !!r.meetups?.matches)) && (
+        <button className="mt-chat" onClick={() => open('meetups')}>
+          {direct ? (
+            <>
+              <LockKeyhole />
+              Private match
+            </>
+          ) : (
+            <>
+              <Users />
+              {r.meetups.active} active {r.meetups.active === 1 ? 'meetup' : 'meetups'}
+            </>
+          )}{' '}
+          <ChevronRight />
+        </button>
       )}
       {!direct && p && (mobile ? outside : above) && (
         <button
@@ -968,6 +986,7 @@ function Apps({ act, room, busy }) {
 
 const titles = {
   actions: 'Chat actions',
+  meetups: 'Meetups',
   schedule: 'New plan',
   addTask: 'Add task',
   profile: 'Profile photo',
@@ -994,6 +1013,7 @@ function DialogContent(props) {
     [result, setResult] = useState('')
   const copyRef = useRef()
   const create = kind === 'create'
+  if (kind === 'meetups') return <Meetups {...props} />
   if (kind === 'actions') return <QuickActions {...props} draft={item} />
   if (kind === 'schedule' || kind === 'addTask') return <CreateItem {...props} kind={kind} />
   if (kind === 'profile' || kind === 'groupPhoto') return <PhotoEditor {...props} kind={kind} />
@@ -1253,13 +1273,24 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
     setDetail(false)
     if (detail) history.replaceState(history.state, '', roomUrl(r.id))
   }
-  const [modal, setModal] = useState(joinCode() ? { kind: 'join' } : null),
+  const [modal, setModal] = useState(
+      joinCode()
+        ? { kind: 'join' }
+        : new URLSearchParams(location.search).has('meetups')
+          ? { kind: 'meetups' }
+          : null,
+    ),
     [direct, setDirect] = useState(false)
   const [menu, setMenu] = useState(false),
     [rail, setRail] = useState(() => innerWidth > 1100)
   const [target, setTarget] = useState(null)
   const close = () => {
     setModal(null)
+    if (modal?.kind === 'meetups') {
+      const url = new URL(location.href)
+      url.searchParams.delete('meetups')
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+    }
     clearError()
     if (joinCode()) history.replaceState(null, '', location.pathname + location.search)
   }
@@ -1356,6 +1387,9 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
           <div className="plan-page">
             <h1>Group plan</h1>
             <Plan {...props} key={r.plan.id} plan={r.plan} />
+            <button className="outline full" onClick={() => open('meetups')}>
+              <Users /> Meetups
+            </button>
             <button className="outline full" onClick={showChat}>
               <MessagesSquare /> Open group chat
             </button>
@@ -1413,6 +1447,12 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
             </button>
           ))}
         </div>
+        {r && (
+          <button onClick={() => open('meetups')}>
+            <Users />
+            Meetups{r.meetups?.matches ? ' · Private match' : ''}
+          </button>
+        )}
         <button onClick={() => open('apps')}>
           <LayoutGrid />
           Apps

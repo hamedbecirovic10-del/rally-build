@@ -6,6 +6,7 @@ import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
 import { MENU_HTML } from './browser.mjs'
 import { decodePhoto, photoBodyLimit } from './photos.mjs'
+import { meetups, sampleMeetups } from './meetups.mjs'
 import { startPreview } from './preview.mjs'
 
 const mime = {
@@ -55,6 +56,13 @@ export function application({ directory, env = process.env, transport, provider 
   const clear = setInterval(() => attempts.clear(), 60000).unref()
   async function perform(person, action, body) {
     const { id } = person
+    if (action === 'meetupDemo') {
+      check(
+        preview && person.email.endsWith('@preview.rally.invalid'),
+        'Sample friends are only available in a demo session.',
+      )
+      return sampleMeetups(db, id)
+    }
     if (action === 'create') return { room: db.create(id, body.name) }
     if (action === 'join') return { room: db.join(id, body.code) }
     if (action === 'apps') {
@@ -71,6 +79,8 @@ export function application({ directory, env = process.env, transport, provider 
     const room = line(body.room, 60)
     db.require(id, room)
     switch (action) {
+      case 'meetups':
+        return meetups(db, room, id, body)
       case 'invite':
         return { code: db.code(id, room, 'member') }
       case 'pair':
@@ -213,7 +223,7 @@ export function application({ directory, env = process.env, transport, provider 
         }
       }
       const body = await jsonInput(req)
-      if (['signup', 'login', 'pair', 'invite', 'join', 'preview'].includes(action)) {
+      if (['signup', 'login', 'pair', 'invite', 'join', 'preview', 'meetupDemo'].includes(action)) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)
         check(attempts.get(key) <= 40, 'Please retry in a minute.', 429)

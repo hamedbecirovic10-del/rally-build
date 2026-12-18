@@ -1,5 +1,6 @@
 import { check, line, hash, uid } from './ledger.mjs'
 import { personal, shared, explicit, choose, clock, proposal } from './choices.mjs'
+import { meetupSummary } from './meetups.mjs'
 import { brain } from './reasoning.mjs'
 import { createBrowser, MENU_URL } from './browser.mjs'
 import { createApps } from './apps.mjs'
@@ -33,6 +34,7 @@ export function workspace(db, env = process.env, provider = fetch) {
 
   function state(me, selected, overview = false) {
     const groups = me ? db.groups(me.id) : []
+    for (const group of groups) group.meetups = meetupSummary(db, group.id, me.id)
     const top = { me: me && { ...me, photo: db.profilePhoto(me.id) }, groups, demo, model: ai.name }
     if (!me || (!selected && !groups.length)) return top
     // The phone's tabs need public summaries, never another room's private

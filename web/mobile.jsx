@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { Bot } from './avatars'
+import { MeetupLink } from './meetups'
 import { GroupPhoto, ProfilePhoto } from './art'
 import { Brand, Icon, Spin, ThemeToggle } from './ui'
 
@@ -195,7 +196,7 @@ function GroupList({ data, search, open, switchRoom }) {
     </>
   )
 }
-function Plans({ plans, switchRoom, open, hasGroups }) {
+function Plans({ groups, plans, switchRoom, open, hasGroups }) {
   return (
     <>
       <div className="section-title row spread">
@@ -205,7 +206,28 @@ function Plans({ plans, switchRoom, open, hasGroups }) {
           {hasGroups ? 'New plan' : 'New group'}
         </button>
       </div>
-      {!plans.length && (
+      {hasGroups && <MeetupLink groups={groups} open={open} />}
+      {groups
+        .filter((g) => g.meetups?.active || g.meetups?.matches)
+        .map((g) => (
+          <button key={g.id} className="mt-summary" onClick={() => open('meetups', g.id)}>
+            <GroupPhoto group={g} size={29} />
+            <span>
+              <b>{g.name}</b>
+              <small>
+                {[
+                  g.meetups.active > 0 &&
+                    g.meetups.active + ' active ' + (g.meetups.active === 1 ? 'meetup' : 'meetups'),
+                  g.meetups.matches > 0 && 'Private match',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
+        ))}
+      {!plans.length && !groups.some((g) => g.meetups?.active || g.meetups?.matches) && (
         <div className="blank">
           <Bot variant={2} size={56} />
           <h2>No plans yet</h2>
@@ -365,7 +387,13 @@ export function MobileHome(props) {
     <>
       <div className="home-scroll" key={tab}>
         {tab === 'Plans' ? (
-          <Plans plans={plans} hasGroups={groups.length > 0} switchRoom={switchRoom} open={open} />
+          <Plans
+            groups={groups}
+            plans={plans}
+            hasGroups={groups.length > 0}
+            switchRoom={switchRoom}
+            open={open}
+          />
         ) : tab === 'Tasks' ? (
           <Tasks {...props} groups={groups} />
         ) : tab === 'Settings' ? (
@@ -385,6 +413,7 @@ export function MobileHome(props) {
             {!search && (
               <Highlight group={next} hasGroups={groups.length > 0} open={open} switchRoom={switchRoom} />
             )}
+            {!search && !!groups.length && <MeetupLink groups={groups} open={open} />}
             <GroupList data={{ ...data, groups }} open={open} switchRoom={switchRoom} search={search} />
           </>
         )}
@@ -529,11 +558,13 @@ export function CreateItem({ kind, data, room, act, busy, close, switchRoom }) {
 export function QuickActions({ direct, room, open, close, data, draft }) {
   const choices = direct
     ? [
+        [Users, 'Meetups', null, 'meetups'],
         [LockKeyhole, 'Set a budget', 'My max is €'],
         [Clock3, 'Set your availability', "I'm unavailable before "],
         [Trash2, 'Clear private limits', 'Clear my limits'],
       ]
     : [
+        [Users, 'Meetups', null, 'meetups'],
         [CalendarDays, 'New plan', null, 'schedule'],
         ...(room.plan ? [[Clock3, 'Update this plan', '@Rally replan']] : []),
         [ListChecks, 'Add task', null, 'addTask'],

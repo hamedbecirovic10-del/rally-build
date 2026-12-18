@@ -26,6 +26,23 @@ On a private test server, set `RALLY_MOBILE_PREVIEW=1` in `.env.rally` and resta
 
 Preview mode disables live providers, bots, and external page reads. For regular accounts and connected services, leave the preview setting off. On a phone, use a trusted HTTPS origin. A browser that supports **Add to Home Screen** can launch Rally in its own window. The server and network connection are still required.
 
+## Meetups
+
+Open **Meetups** from Chats, Plans, a conversation’s **+** menu, or the desktop sidebar. You can also load `/?meetups=1`. Each group can run several meetups alongside its regular chat proposal. Invite friends to your group first. Everyone uses their own account and sees updates while Rally is open.
+
+In the private phone preview, choose **Try with sample friends** to create **The regulars**. Four fictional members supply simulated replies there. Your own choices use the same server and storage as a regular group. No one outside Rally receives anything.
+
+- **I’m in if…** Pick a shared activity, a time window and optionally a second stop. Each person privately gives their arrival, departure and spending limit, or passes. Rally checks the group’s saved private limits and proposes the earliest slot that fits everyone. Leave at least five minutes before the extra stop. Everyone approves the shared activity and chooses individually whether to stay. In the demo, try Mia’s birthday with €0, then change your arrival to 19:45. Arriving at 19:35 with €20 lets you join both parts.
+- **Quiet Invites** Pick a friend, activity, date and window. Only reciprocal choices for the same activity and date with at least 30 minutes in common show a time to both people. Both accept to confirm. Replacing or withdrawing an invite clears the match. In the demo, try coffee with Mia tomorrow from 15:00 to 17:00.
+- **Take Turns Traveling** Suggest meeting spots and enter your private one-way estimates in minutes. After outings, log actual one-way travel. For each candidate, Rally adds its estimate to each person’s last three logged trips, minimizes the highest total, then breaks ties by combined time. It compares the same people across every spot and needs two or more people with complete estimates. Select **Plan here** to use the suggestion. In the demo, log a 120-minute trip to see the pick change.
+- **Minimum Turnout** Set a time and minimum number of participants. Each person counts once. Try **Count me in** on Game night to supply the third yes. Withdrawing below the minimum reopens the plan.
+
+Meetups use the displayed server time zone, whole euros and user-entered information. Check calendar availability, travel, prices and opening hours yourself. No booking or calendar invitation is sent. Joining a group or changing a saved private limit resets that group’s meetup votes. Editing an outing reply resets the votes for that outing. Regular meeting and dinner proposals keep their original unanimous approval rule.
+
+Meetup records are encrypted with the local server key. The server computes matches and suggestions. Group members see meetup details, applicable counts and suggested spots. They cannot read someone else’s private replies, travel logs or unmatched interests through the group view. In a small group they may still infer details from the outcomes. Closing a meetup removes it, and quiet invites disappear after their window closes. Expired invites are pruned on the next meetup update.
+
+[See the Meetups screen](docs/meetups.png)
+
 ## A 90-second walkthrough
 
 [Download the 63-second screen recording](docs/walkthrough.mp4) · [See the mobile view](docs/phone.png)
@@ -84,9 +101,10 @@ npm test
 npm run onboarding
 npm run rehearse
 npm run mobile
+npm run meetups
 ```
 
-Run browser checks after the web build. Each starts a temporary local server with a separate database. Onboarding checks registration, invitations, theme persistence and private consent. Rehearsal runs the walkthrough using two browser contexts. The mobile check exercises touch controls, guest setup, photos, group and private drafts, planning and task management across phone sizes. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
+Run browser checks after the web build. Each starts a temporary local server with a separate database. Onboarding checks registration, invitations, theme persistence and private consent. Rehearsal runs the walkthrough using two browser contexts. The mobile check exercises touch controls, guest setup, photos, group and private drafts, planning and task management across phone sizes. The Meetups check covers all four flows, including two separate sessions with live updates. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
 
 Tests exercise real local storage, HTTP and Chrome. Chat networks, model responses and app APIs use controlled test fixtures. Verify live account permissions separately.
 

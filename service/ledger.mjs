@@ -78,6 +78,7 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, room TEXT, kind TEXT, text TEXT, done INTEGER, source TEXT);
       CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, room TEXT, revision INTEGER, detail TEXT);
       CREATE TABLE IF NOT EXISTS ballots(proposal TEXT, person TEXT, yes INTEGER, PRIMARY KEY(proposal,person));
+      CREATE TABLE IF NOT EXISTS meetups(room TEXT PRIMARY KEY, version TEXT NOT NULL, body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS logbook(room TEXT, at INTEGER, title TEXT, detail TEXT, image TEXT);
     `)
   }
@@ -235,6 +236,9 @@ export class Ledger {
     check(found && (!admin || found.creator === person))
     return found
   }
+  invalidateMeetups(room) {
+    this.run('UPDATE meetups SET version=? WHERE room=?', uid(), room)
+  }
   bump(room) {
     this.run('UPDATE rooms SET revision=revision+1 WHERE id=?', room)
   }
@@ -266,8 +270,10 @@ export class Ledger {
   join(person, code) {
     return this.transaction(() => {
       const room = this.claim(code, 'member')
-      if (this.run('INSERT OR IGNORE INTO roster(room,person) VALUES(?,?)', room, person).changes)
+      if (this.run('INSERT OR IGNORE INTO roster(room,person) VALUES(?,?)', room, person).changes) {
         this.bump(room)
+        this.invalidateMeetups(room)
+      }
       return room
     })
   }
@@ -312,7 +318,10 @@ export class Ledger {
         person,
         room,
       )
-      if (field === 'limits') this.bump(room)
+      if (field === 'limits') {
+        this.bump(room)
+        this.invalidateMeetups(room)
+      }
       return
     }
     const value = this.one(
