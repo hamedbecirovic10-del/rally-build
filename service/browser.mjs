@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-import { readPublic } from './browser-web.mjs'
+import { readPublic, publicWebEnabled } from './browser-web.mjs'
 
 import { MENU_HTML, MENU_URL } from './menu.mjs'
 export { MENU_HTML, MENU_URL }
@@ -43,7 +43,7 @@ async function sample(page, publish) {
   return { title, text, offers, sample: true, verified: true, showChoice }
 }
 
-export function createBrowser({ guard, activity, env = process.env }) {
+export function createBrowser({ guard, activity, env = process.env, privateReader }) {
   const running = new Set()
   let stopped = false
 
@@ -60,7 +60,7 @@ export function createBrowser({ guard, activity, env = process.env }) {
       })
     check()
     if (url !== MENU_URL) {
-      if (env.RALLY_DEMO !== '0' || env.RALLY_LIVE_WEB !== '1')
+      if (!publicWebEnabled(env) || (shared && env.RALLY_DEMO !== '0'))
         throw new Error('Only the sample menu is available.')
       const result = await readPublic(url, check)
       check()
@@ -119,8 +119,11 @@ export function createBrowser({ guard, activity, env = process.env }) {
       if (sample) Object.defineProperty(menu, 'showChoice', { value: showChoice })
       return menu
     },
-    async read(user, room, url) {
-      const { title, text } = await visit(user, room, url, false)
+    async read(user, room, url, priv) {
+      if (stopped) throw new Error('Browser closed.')
+      guard(user, room)
+      const { title, text } =
+        priv && privateReader ? await privateReader(user, room, url) : await visit(user, room, url, false)
       guard(user, room)
       return { title, text }
     },

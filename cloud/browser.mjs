@@ -1,5 +1,7 @@
 import puppeteer from '@cloudflare/puppeteer'
 import { MENU_HTML, MENU_URL } from '../service/menu.mjs'
+import { readerAgent } from '../service/browser-public.mjs'
+import { readGroupPage } from '../service/computer.mjs'
 import { privateScope } from '../service/commands.mjs'
 import { check } from '../service/ledger-core.mjs'
 
@@ -11,16 +13,40 @@ export function launchBrowser(binding) {
   })
 }
 
+// Deployed Worker fetch enforces edge IP protections on every request.
+// Keep this path unavailable in local Worker simulation.
+export function edgeReader(env) {
+  if (env.RALLY_PUBLIC_WEB !== '1' || env.LOCAL_SIMULATION) return undefined
+  return (url, options) =>
+    fetch(url, {
+      ...options,
+      headers: { ...options.headers, 'user-agent': readerAgent },
+    })
+}
+
 // Only synthetic, explicitly shared menu evidence is eligible for the group
 // timeline. This throwaway browser cannot select or see a private session.
 export function cloudBrowser(db, computer) {
   return ({ env, guard, activity }) => {
+    const fetchPublic = edgeReader(env)
+    const readShared = (person, room, input) =>
+      readGroupPage({
+        input,
+        fetchPublic,
+        guard: () => guard(person, room),
+        launch: () => launchBrowser(env.BROWSER),
+      })
     async function inspect(user, room, url) {
       guard(user, room)
-      check(url === MENU_URL, 'Only the sample menu is available.', 400)
       const publish = async (title, detail, image) => {
         guard(user, room)
         await activity(room, { at: Date.now(), title, detail, ...(image && { image }) })
+      }
+      if (url !== MENU_URL) {
+        check(env.RALLY_DEMO === '0' && fetchPublic, 'Only the sample menu is available.', 400)
+        const result = await readShared(user, room, url)
+        await publish('Read a public page', 'Static HTML · No reservation made')
+        return { ...result, sample: false, verified: result.offers.length > 0 }
       }
       await publish('Opening Ember', 'Sample menu · Isolated browser')
       let browser
@@ -78,7 +104,9 @@ export function cloudBrowser(db, computer) {
         guard(person, room)
         const result = priv
           ? await computer(privateScope(db, person, room), { op: 'open', url })
-          : await inspect(person, room, url)
+          : url === MENU_URL
+            ? await inspect(person, room, url)
+            : await readShared(person, room, url)
         guard(person, room)
         return { title: result.title, text: result.text }
       },

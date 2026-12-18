@@ -37,6 +37,11 @@ for (const origin of [site, backend]) {
   console.log(hostname, 'accepted TLS 1.3 with X25519MLKEM768. Anonymous state is empty.')
 }
 for (const [action, status] of [
+  ['voice', 401],
+  ['call', 401],
+  ['profile', 401],
+  ['history', 401],
+  ['consensus', 401],
   ['computer', 401],
   ['terminal', 401],
   ['private-terminal', 403],

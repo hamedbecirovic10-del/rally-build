@@ -1,3 +1,6 @@
+import { outbound } from './transport.mjs'
+import { voice, voiceBodyLimit } from '../service/voice.mjs'
+import { download, sendBodyLimit } from '../service/files.mjs'
 import { isIP } from 'node:net'
 import { terminalFor } from './terminal.mjs'
 import jpeg from 'jpeg-js'
@@ -66,16 +69,12 @@ function savePhoto(db, person, body) {
 }
 
 // Public signup creates only a personal identity. The optional member pass
-// determines its own destination. It is consumed in the signup transaction.
+// determines its own destination. Recheck inside the signup transaction in
+// case it expired, rotated or was revoked during password derivation.
 function registration(db, value) {
   if (value === undefined || value === '') return
   const access = line(value, 96).toUpperCase()
-  check(
-    /^[A-F0-9]{12}$/.test(access) &&
-      db.one("SELECT 1 FROM passes WHERE digest=? AND kind='member' AND expiry>?", hash(access), Date.now()),
-    'This group invitation is invalid or expired.',
-    403,
-  )
+  check(db.validMemberCode(access), 'This group invitation is invalid or expired.', 403)
   return (id) => {
     const room = db.claim(access, 'member')
     db.run('INSERT INTO roster(room,person) VALUES(?,?)', room, id)
@@ -122,13 +121,11 @@ export function hostedApi({ db, rooms, computer, env }) {
           })
         if (action === 'media') {
           const room = line(searchParams.get('room'), 60)
-          db.require(person.id, room)
-          const data = db.upload(room, line(searchParams.get('id')))
-          check(data, 'Attachment unavailable.', 404)
+          const { bytes: data, disposition } = download(db, person.id, room, line(searchParams.get('id')))
           return new Response(data, {
             headers: {
               ...headers,
-              'content-disposition': 'attachment; filename="rally-file"',
+              'content-disposition': disposition,
               'content-type': 'application/octet-stream',
             },
           })
@@ -150,28 +147,70 @@ export function hostedApi({ db, rooms, computer, env }) {
       } else check(person, 'Please sign in first.', 401)
       const body = await parse(
         request,
-        action === 'photo' ? photoBodyLimit : action === 'action' ? 100000 : 40000,
+        action === 'voice'
+          ? voiceBodyLimit
+          : action === 'send'
+            ? sendBodyLimit
+            : action === 'photo'
+              ? photoBodyLimit
+              : action === 'action'
+                ? 100000
+                : 40000,
       )
       if (auth) {
         const signup = action === 'signup'
-        const { name, email, password } = body
+        const { name, username, email, password } = body
         if (typeof email === 'string') limit(action + ':identity:' + hash(email.trim().toLowerCase()), 12)
         const join = signup ? registration(db, body.access) : undefined
-        const token = await db.authenticate({ name, email, password }, signup, join)
-        if (cookie) db.signOut(cookie)
+        const token = await db.authenticate({ name, username, email, password }, signup, join)
+        if (cookie) {
+          rooms.calls.revoke(cookie)
+          db.signOut(cookie)
+        }
         return json({ joined: !!join }, 200, sessionHeader(token))
       }
       const recheck = () => check(db.who(cookie)?.id === person.id, 'Please sign in again.', 401)
       recheck()
       check(body.actor === person.id, 'Your account changed. Please refresh.', 409)
       if (action === 'logout') {
+        rooms.calls.revoke(cookie)
         db.signOut(cookie)
         return session('')
       }
       limit('user:' + person.id, 240)
+      if (action === 'profile') limit('profile:' + person.id, 20)
       if (action === 'photo') {
         limit('photo:' + person.id, 20)
         return json(savePhoto(db, person.id, body))
+      }
+      if (action === 'call') {
+        const url = env.RALLY_PUBLIC_ORIGIN.replace(/^https:/, 'wss:') + '/call'
+        return json(rooms.calls.issue(person, body.room, cookie, url))
+      }
+      if (action === 'voice') {
+        db.require(person.id, line(body.room, 60))
+        if (['mazed', 'transcribe', 'turn'].includes(body.op)) {
+          const call = body.op === 'mazed'
+          limit('voice:' + body.op + ':' + person.id, call ? 3 : 12)
+          limit('voice:' + body.op + ':all', call ? 15 : 60)
+        }
+        const data = await voice(
+          env,
+          body,
+          outbound,
+          async (fields) => {
+            recheck()
+            db.require(person.id, body.room)
+            const result = await perform(person, 'send', fields)
+            recheck()
+            db.require(person.id, body.room)
+            return result
+          },
+          rooms.reserveTurn,
+        )
+        recheck()
+        db.require(person.id, body.room)
+        return json(data)
       }
       const shell = action === 'terminal' && body.op === 'run'
       const job =

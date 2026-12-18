@@ -15,11 +15,24 @@ export function commands(db, rooms, computer) {
   return async function perform(person, action, body) {
     const { id } = person
     if (action === 'create') return { room: db.create(id, body.name) }
+    if (action === 'profile') {
+      check(body.actor === id, 'Your account changed. Please refresh.', 409)
+      check(
+        Object.keys(body).every((key) => ['actor', 'room', 'name', 'username', 'bio'].includes(key)),
+        'Unexpected profile option.',
+        400,
+      )
+      return db.updateProfile(id, body)
+    }
     if (action === 'join') return { room: db.join(id, body.code) }
     if (action === 'apps') return rooms.book.manage(id, body)
     const room = line(body.room, 60)
     db.require(id, room)
     switch (action) {
+      case 'history': {
+        const messages = db.stream(id, room, bool(body.private), 61, line(body.before, 60))
+        return { messages: messages.slice(-60), more: messages.length > 60 }
+      }
       case 'terminal':
         check(false, 'The Linux terminal is available on hosted Rally.', 503)
         break
@@ -34,6 +47,7 @@ export function commands(db, rooms, computer) {
         const result = await computer(privateScope(db, id, room), input)
         db.require(id, room)
         // Explicit projection keeps extracted text and transport details server-side.
+        const capability = typeof result.publicWeb === 'boolean' ? { publicWeb: result.publicWeb } : {}
         return result.active
           ? {
               active: true,
@@ -42,12 +56,18 @@ export function commands(db, rooms, computer) {
               url: result.url,
               expires: result.expires,
               provider: result.provider,
+              ...capability,
+              ...(Array.isArray(result.links)
+                ? { links: result.links.slice(0, 24).map(({ label, url }) => ({ label, url })) }
+                : {}),
             }
-          : { active: false }
+          : { active: false, ...capability }
       }
       case 'action':
         return rooms.actions.handle(id, room, body)
       case 'invite':
+        if (body.revoke === true) return db.revokeSharedInvite(id, room)
+        if (body.reusable === true) return db.sharedInvite(id, room)
         return { code: db.code(id, room, 'member') }
       case 'pair':
         check(['telegram', 'discord', 'whatsapp', 'linq'].includes(body.platform), 'Unknown platform.', 400)
@@ -55,7 +75,11 @@ export function commands(db, rooms, computer) {
       case 'unpair':
         db.unpair(id, room, line(body.id))
         break
+      case 'consensus':
+        rooms.consensus.vote(id, room, body)
+        break
       case 'task':
+        if (body.reviewId !== undefined) return rooms.reviews.apply(id, room, body)
         if (body.id) {
           const update = db.run(
             "UPDATE artifacts SET done=? WHERE room=? AND kind='task' AND id=?",
@@ -75,9 +99,16 @@ export function commands(db, rooms, computer) {
       case 'share':
         rooms.share(person, room, line(body.id), bool(body.yes))
         break
-      case 'send':
-        await rooms.send(person, room, body)
+      case 'send': {
+        const answer = await rooms.send(person, room, body)
+        if (body.spoken === true) {
+          db.require(id, room)
+          const preview =
+            answer === 'Can I share this with the group?' ? db.prefs(id, room, 'share') : undefined
+          return { answer, preview }
+        }
         break
+      }
       default:
         check(false, 'No such action.', 404)
     }

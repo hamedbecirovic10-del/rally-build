@@ -59,7 +59,7 @@ export function personal(text, old = {}) {
       text,
     )
   const audience =
-    /^(?:please )?(?:(?:tell|notify|inform) (?:everyone|the (?:group|team))|let (?:everyone|the group) know|share with (?:everyone|the group))(?: that)?\s+(.+)$/is.exec(
+    /^(?:please )?(?:(?:tell|notify|inform) (?:everyone|the (?:group|team))|let (?:everyone|the group) know|share with (?:everyone|the group)|(?:post|send|write)(?: (?:this|a) message)? (?:to|in|into) (?:our |the )?(?:group(?: chat)?|chat|team))(?: that| saying)?[,:]?\s+(.+)$/is.exec(
       text,
     )
   const offer =
@@ -105,6 +105,13 @@ export function shared(messages, hints = []) {
   for (const message of messages) {
     if (message.bot || message.artifact) continue
     const found = explicit(message.text)
+    // An informal, public budget is still a constraint. Don't treat an amount in a question
+    // or a quote about someone else as a first-person commitment.
+    const cash =
+      /^(?:i (?:have |have got |only have |just have )|(?:i['’]ve )?(?:only |just )?(?:got |have ))(?:€\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?))[.! ]*$/i.exec(
+        message.text.trim(),
+      )
+    if (cash) found.cost = Number((cash[1] || cash[2]).replace(',', '.'))
     if (!Object.keys(found).length) {
       for (const h of hints.filter((x) => x.id === message.id)) {
         const n = h.kind === 'cost' ? Number(h.value.replace(',', '.')) : parseTime(h.value)

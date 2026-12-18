@@ -58,10 +58,13 @@ function search(db, room, terms, limit) {
   )
 }
 
-function graph({ db, person, room, post, request, localOnly }) {
+function graph({ db, person, room, post, request, localOnly, excludePublic = localOnly }) {
   const query = words(request).slice(0, 10)
   const topics = links(request)
   const nodes = new Map()
+  // Replies point at a message, while each checklist entry has a separate
+  // completion state. Keep one primary node per source plus its other entries.
+  const siblings = new Map()
   const byTopic = new Map()
   const counts = new Map()
   const quote = post.quote?.id
@@ -69,12 +72,18 @@ function graph({ db, person, room, post, request, localOnly }) {
     if (!m || m.id === post.id || m.control || m.actionId || m.pick || (!m.text && !m.media?.length)) return
     if (m.bot && (!m.model || m.model === 'Local' || m.planId)) return
     if (nodes.has(m.id) && !card) return
-    if (localOnly(m.text || '') || (card && (!m.text.includes(card.text) || localOnly(card.text)))) return
-    const text = card?.text || m.text || ''
+    if (excludePublic(m.text || '')) return
+    // Reviewed commitments may have a server-generated author prefix.
+    const text = card?.text === m.author + ' · ' + m.text ? m.text : card?.text || m.text || ''
+    if (card && (!m.text?.includes(text) || excludePublic(text))) return
     const url = safeUrl(m.url)
     const targets = links(text)
     if (url) targets.add(url)
-    nodes.set(m.id, { m, card, text, url, targets, neighbors: new Set() })
+    const node = { m, card, text, url, targets, neighbors: new Set() }
+    const primary = nodes.get(m.id)
+    if (card && primary?.card) {
+      if (primary.card.id !== card.id) siblings.set(card.id, node)
+    } else nodes.set(m.id, node)
   }
   const parse = ({ body }) => add(JSON.parse(body))
   const recent = db.stream(person, room, false, 96)
@@ -96,7 +105,7 @@ function graph({ db, person, room, post, request, localOnly }) {
   const cards = (condition, values) =>
     db
       .rows(
-        `SELECT p.body,a.kind,a.text,a.done
+        `SELECT p.body,a.id,a.kind,a.text,a.done
     FROM artifacts a JOIN posts p ON p.room=a.room AND p.recipient='' AND p.id=json_extract(a.source,'$.id')
     WHERE a.room=? AND a.kind IN ('task','decision') AND (${condition})
     ORDER BY a.rowid DESC LIMIT 48`,
@@ -126,7 +135,7 @@ function graph({ db, person, room, post, request, localOnly }) {
     return node.anchor > 0
   }
   const latest = (a, b) => b.m.time - a.m.time
-  const anchors = [...nodes.values()]
+  const anchors = [...nodes.values(), ...siblings.values()]
     .filter(affinity)
     .sort((a, b) => b.anchor - a.anchor || latest(a, b))
     .slice(0, 6)
@@ -157,7 +166,7 @@ function graph({ db, person, room, post, request, localOnly }) {
     ).forEach(parse)
   }
   loadIds([...anchors, ...nodes.values()].map((n) => n.m.quote?.id))
-  const candidates = [...nodes.values()].sort(latest)
+  const candidates = [...nodes.values(), ...siblings.values()].sort(latest)
   for (const node of candidates) {
     if (!node.hits) affinity(node)
     for (const word of node.hits) counts.set(word, (counts.get(word) || 0) + 1)
@@ -281,6 +290,7 @@ export function agentContext(options) {
     input.mine = chosen.sort((a, b) => b.index - a.index).map((x) => x.item)
   }
   const selected = new Map()
+  const sources = new Map()
   const duplicates = new Set()
   const candidates = graph(options)
   let budget = contextBytes - size(input)
@@ -298,19 +308,18 @@ export function agentContext(options) {
     const cost = size(item) + 128
     if (cost > budget) continue
     duplicates.add(signature)
-    selected.set(node.m.id, item)
+    selected.set(node, item)
+    if (!sources.has(node.m.id)) sources.set(node.m.id, item)
     input.evidence.push(item)
     budget -= cost
     if (selected.size === 24) break
   }
-  for (const n of candidates) {
-    const item = selected.get(n.m.id)
-    if (!item) continue
-    if (n.m.id === post.quote?.id) input.replyTo = item.ref
-    const parent = selected.get(n.m.quote?.id)
+  if (sources.has(post.quote?.id)) input.replyTo = sources.get(post.quote.id).ref
+  for (const [n, item] of selected) {
+    const parent = sources.get(n.m.quote?.id)
     if (parent) item.replyTo = parent.ref
     const links = [...n.neighbors]
-      .map((p) => selected.get(p.m.id)?.ref)
+      .map((p) => selected.get(p)?.ref)
       .filter((ref) => ref && ref !== parent?.ref)
     if (links.length) item.related = links.slice(0, 4)
   }

@@ -1,11 +1,13 @@
 import { launch } from 'puppeteer-core'
+import { pinnedFetch, publicWebEnabled } from './browser-web.mjs'
+import { viewerMessage } from './browser-public.mjs'
 import { createComputer } from './computer.mjs'
 import { check } from './ledger-core.mjs'
 
-// The development server deliberately has no public fetch capability. Never
-// let an input URL navigate a local browser on the developer's network.
+// Only the pinned Node transport can fetch a public document. Chrome stays offline.
 export function localComputers(env) {
   const running = new Map()
+  const publicWeb = publicWebEnabled(env)
   async function release(scope, entry) {
     if (running.get(scope) !== entry) return
     running.delete(scope)
@@ -14,11 +16,13 @@ export function localComputers(env) {
   }
   async function handle(scope, input) {
     let entry = running.get(scope)
+    const fresh = !entry
     if (!entry) {
-      if (input.op === 'status' || input.op === 'stop') return { active: false }
+      if (input.op === 'status' || input.op === 'stop') return { active: false, publicWeb }
       check(running.size < 6, 'The local browser is busy.', 429)
       entry = {
         driver: createComputer({
+          fetchPublic: publicWeb ? pinnedFetch : undefined,
           launch: () =>
             launch({
               ...(env.RALLY_CHROME_PATH ? { executablePath: env.RALLY_CHROME_PATH } : { channel: 'chrome' }),
@@ -43,12 +47,12 @@ export function localComputers(env) {
           () => release(scope, entry),
           Math.max(1, result.expires - Date.now()),
         ).unref()
-        result.provider = 'Local Chrome · Sample only'
+        result.provider = publicWeb ? 'Local Chrome' : 'Local Chrome · Sample only'
       } else if (input.op === 'stop') await release(scope, entry)
-      return result
-    } catch {
-      if (!entry.timer && input.op !== 'status') await release(scope, entry)
-      check(false, 'Unable to display this page. The local browser supports the sample menu only.', 400)
+      return { ...result, publicWeb }
+    } catch (error) {
+      if (fresh && !entry.timer) await release(scope, entry)
+      check(false, viewerMessage(error), 400)
     }
   }
   return { handle, close: () => Promise.all([...running].map(([scope, entry]) => release(scope, entry))) }

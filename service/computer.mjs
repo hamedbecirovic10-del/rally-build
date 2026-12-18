@@ -1,7 +1,14 @@
+import {
+  publicUrl,
+  publicDocument,
+  plain,
+  ViewerError,
+  viewerMessage,
+  offersFromCards,
+} from './browser-public.mjs'
 import { MENU_HTML, MENU_URL } from './menu.mjs'
 
 const IDLE_MS = 5 * 60_000
-const MAX_BYTES = 1024 * 1024
 const DOCUMENT = 'https://reader.rally.invalid/'
 const POLICY = [
   'sandbox',
@@ -12,89 +19,6 @@ const POLICY = [
   "base-uri 'none'",
   "frame-ancestors 'none'",
 ].join('; ')
-const blockedNames =
-  /(?:^|\.)(?:arpa|corp|example|home|internal|intranet|invalid|lan|local|localdomain|localhost|onion|private|test|nip\.io|sslip\.io|lvh\.me|localtest\.me)$/i
-const hostPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
-const privatePath =
-  /(?:^|\/)(?:accounts?|admin|auth|authorize|oauth2?|log[-_]?in|log[-_]?out|sign[-_]?(?:in|up|out)|session|password|token|reset|unsubscribe)(?:[\/.;_-]|$)/i
-
-class ViewerError extends Error {}
-
-function publicUrl(input) {
-  const invalid = new ViewerError('Use a direct public HTTPS page without credentials, queries or fragments.')
-  if (
-    typeof input !== 'string' ||
-    input.length > 2048 ||
-    !/^https:\/\//i.test(input) ||
-    /[\s\\?#@\u0000-\u001f\u007f]/u.test(input)
-  )
-    throw invalid
-  let url, path
-  try {
-    url = new URL(input)
-    path = decodeURIComponent(url.pathname)
-  } catch {
-    throw invalid
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.port ||
-    url.username ||
-    url.password ||
-    url.hostname.length > 253 ||
-    !hostPattern.test(url.hostname) ||
-    blockedNames.test(url.hostname) ||
-    /[%\\?#@\u0000-\u001f\u007f]/u.test(path) ||
-    privatePath.test(path)
-  )
-    throw invalid
-  return url.href
-}
-
-// fetchPublic must be the deployed Worker's public fetch, with its edge IP
-// protections. Local runtimes must leave it unset. No DNS check followed by a
-// separate browser lookup, ambient request headers or automatic redirects.
-async function documentFor(url, fetchPublic, controller) {
-  if (url === MENU_URL) return { body: MENU_HTML, type: 'text/html' }
-  if (!fetchPublic) throw new ViewerError('Only the sample menu is available in this environment.')
-  const timeout = setTimeout(() => controller.abort(), 10_000)
-  let reader
-  try {
-    const response = await fetchPublic(url, {
-      method: 'GET',
-      headers: { accept: 'text/html,text/plain' },
-      redirect: 'manual',
-      signal: controller.signal,
-    })
-    reader = response.body?.getReader()
-    const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-    if (
-      !reader ||
-      response.status !== 200 ||
-      response.redirected ||
-      (response.url && response.url !== url) ||
-      !['text/html', 'text/plain'].includes(type) ||
-      Number(response.headers.get('content-length')) > MAX_BYTES
-    )
-      throw new Error()
-    let bytes = 0
-    let body = ''
-    const decoder = new TextDecoder()
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      bytes += value.byteLength
-      if (bytes > MAX_BYTES) throw new Error()
-      body += decoder.decode(value, { stream: true })
-    }
-    if (!bytes) throw new Error()
-    return { type, body: body + decoder.decode() }
-  } finally {
-    clearTimeout(timeout)
-    await reader?.cancel().catch(() => {})
-  }
-}
-
 // Give Chrome one synthetic document under a throwaway origin. Every other
 // request is aborted, including same-host assets, frames and refreshes.
 async function render(context, document) {
@@ -141,27 +65,99 @@ async function render(context, document) {
   return page
 }
 
-function plain(value, limit) {
-  return value
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .slice(0, limit)
+function pageLinks(items, origin) {
+  const links = new Map()
+  for (const { href, label } of items) {
+    if (!label || !href || href.startsWith('#') || /[\\@\u0000-\u001f]/.test(href)) continue
+    try {
+      const url = publicUrl(new URL(href, origin).href)
+      if (url !== origin && !links.has(url)) links.set(url, { url, label: plain(label, 90) })
+    } catch {
+      // Ignore private paths, non-web links and malformed targets.
+    }
+    if (links.size === 24) break
+  }
+  return [...links.values()]
+}
+
+async function extract(page, url, dy) {
+  const {
+    title,
+    text,
+    anchors = [],
+    cards = [],
+  } = await page.evaluate((delta) => {
+    if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
+    const body = document.body
+    const primary = document.querySelector('main, [role=main], article')
+    const content = primary?.innerText?.trim()
+    const anchors = []
+    const cards = []
+    const visible = (el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+    for (const anchor of document.querySelectorAll('a[href]')) {
+      const href = anchor.getAttribute('href')
+      if (!href || href.length > 2048 || !visible(anchor)) continue
+      const label = anchor.innerText.trim()
+      if (label) anchors.push({ href, label: label.slice(0, 130) })
+      if (anchors.length >= 100) break
+    }
+    for (const article of Array.from(document.querySelectorAll('article,section')).slice(0, 40)) {
+      const heading = article.querySelector(':scope > :is(h2,h3):first-child')
+      if (!heading || !visible(heading) || !visible(article)) continue
+      const statement = article.innerText.trim()
+      const name = heading.innerText.trim()
+      if (name.length <= 100 && statement.startsWith(name) && statement.length <= 640)
+        cards.push({ title: name, details: statement.slice(name.length) })
+    }
+    return {
+      title: document.title.slice(0, 512),
+      text: ((content?.length >= 100 ? content : body?.innerText) || '').slice(0, 12_000),
+      anchors,
+      cards,
+    }
+  }, dy)
+  if (page.url() !== DOCUMENT) throw new Error()
+  if (!text.trim())
+    throw new ViewerError(
+      'This page has no readable text with scripts off. Try the site’s article or print view.',
+    )
+  return {
+    title: plain(title, 120) || new URL(url).hostname,
+    text: plain(text, 6000),
+    links: pageLinks(anchors, url),
+    offers: offersFromCards(cards),
+  }
+}
+
+// A public group request never opens, consults or modifies anyone's private
+// browser. Only the text and validated menu facts cross this boundary.
+export async function readGroupPage({ input, fetchPublic, launch, guard }) {
+  guard()
+  const document = await publicDocument(input, fetchPublic, new AbortController())
+  guard()
+  const browser = await launch()
+  try {
+    guard()
+    const page = await render(await browser.createBrowserContext(), document)
+    const { title, text, offers } = await extract(page, document.url)
+    guard()
+    return { title, text, offers }
+  } finally {
+    await dispose(browser)
+  }
 }
 
 async function snapshot(page, url, dy) {
-  const { title, text } = await page.evaluate((delta) => {
-    if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
-    return { title: document.title.slice(0, 512), text: (document.body?.innerText || '').slice(0, 12_000) }
-  }, dy)
+  const { title, text, links } = await extract(page, url, dy)
   const image = await page.screenshot({ type: 'jpeg', quality: 76, encoding: 'base64', fullPage: false })
   if (page.url() !== DOCUMENT || typeof image !== 'string' || !image.startsWith('/9j/')) throw new Error()
   return {
     active: true,
     provider: 'Cloudflare Browser Run',
     image: 'data:image/jpeg;base64,' + image,
-    title: plain(title, 120) || new URL(url).hostname,
-    text: plain(text, 6000),
+    title,
+    text,
+    links,
     url,
   }
 }
@@ -219,7 +215,10 @@ export function createComputer({ launch, now = Date.now, fetchPublic }) {
     }
 
     let target = current?.view.url
-    if (op === 'open') target = url === MENU_URL ? MENU_URL : publicUrl(url)
+    if (op === 'open') {
+      const bare = typeof url === 'string' && /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}(?:[/?]|$)/i.test(url)
+      target = url === MENU_URL ? MENU_URL : publicUrl(bare ? 'https://' + url : url)
+    }
     if (op === 'back') target = history.at(-1)
     const controller = new AbortController()
     pending = controller
@@ -227,7 +226,11 @@ export function createComputer({ launch, now = Date.now, fetchPublic }) {
     try {
       let page = current?.page
       if (op !== 'scroll') {
-        const document = await documentFor(target, fetchPublic, controller)
+        const document =
+          target === MENU_URL
+            ? { body: MENU_HTML, type: 'text/html', url: MENU_URL }
+            : await publicDocument(target, fetchPublic, controller)
+        target = document.url
         controller.signal.throwIfAborted()
         if (!browser) {
           const launched = await launch()
@@ -256,8 +259,7 @@ export function createComputer({ launch, now = Date.now, fetchPublic }) {
     } catch (error) {
       await dispose(next)
       if (pending === controller && !current) await close()
-      if (error instanceof ViewerError) throw error
-      throw new ViewerError('Unable to display this page. Try a direct public HTTPS page.')
+      throw new ViewerError(viewerMessage(error))
     } finally {
       if (pending === controller) pending = undefined
     }

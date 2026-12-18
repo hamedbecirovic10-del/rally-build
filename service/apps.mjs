@@ -1,4 +1,5 @@
 import { lookupIntent, liveNames, eligible, privateList } from './lookups.mjs'
+import { contextIntent, privateContext } from './app-context.mjs'
 import { hash } from './ledger-core.mjs'
 
 const BASE = 'https://backend.composio.dev/api/v3.1'
@@ -489,6 +490,9 @@ export function createApps({ guard, env = process.env, transport = fetch }) {
     free,
     count,
     lookup,
+    contextIntent: (text) => contextIntent(text, names),
+    context: (user, room, query, options) =>
+      privateContext(user, room, query, options, { guard, api, pinned }),
     authorized,
     intent: (text) => lookupIntent(text, names),
     known: (slug) => directory.has(slug),

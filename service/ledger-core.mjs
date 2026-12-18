@@ -25,6 +25,24 @@ export function line(value, max = 200) {
 }
 const day = 86400000
 
+function displayName(value) {
+  const name = line(value, 48)
+  check(!/[\p{C}]/u.test(name), 'Invalid name.', 400)
+  return name
+}
+
+function handle(value) {
+  check(
+    typeof value === 'string' && /^[a-zA-Z0-9_]{3,24}$/.test(value),
+    'Use 3–24 letters, numbers or underscores for your username.',
+    400,
+  )
+  check(value.toLowerCase() !== 'rally', 'The username Rally is reserved for the agent.', 400)
+  return value
+}
+
+const taken = 'That username is already taken. Choose another.'
+
 // The version token is specific to one viewing context. It never grants access by itself.
 function photoUrl(scope, subject, version, room) {
   if (!version) return
@@ -37,11 +55,11 @@ function photoUrl(scope, subject, version, room) {
 
 function preview(body) {
   if (!body) return
-  const { author, actor, text, time, bot } = JSON.parse(body)
+  const { author, actor, text, time, bot, media } = JSON.parse(body)
   return {
     author,
     actor,
-    text: Array.from(text || '')
+    text: Array.from(text || (media?.[0]?.voice ? 'Voice message' : ''))
       .slice(0, 100)
       .join(''),
     time,
@@ -51,6 +69,12 @@ function preview(body) {
 
 export const ledgerSchema = `
       CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, verifier BLOB);
+      CREATE TABLE IF NOT EXISTS member_profiles(
+        account TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE, bio TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO member_profiles(account,username)
+        SELECT id,'member_' || lower(hex(randomblob(8))) FROM people
+        WHERE NOT EXISTS (SELECT 1 FROM member_profiles WHERE account=people.id);
       CREATE TABLE IF NOT EXISTS tickets(proof TEXT PRIMARY KEY, person TEXT, until INTEGER);
       CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, creator TEXT, agent TEXT UNIQUE, revision INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS app_preferences(person TEXT, fingerprint TEXT, toolkit TEXT, preferred INTEGER, data TEXT, PRIMARY KEY(person,fingerprint));
@@ -63,6 +87,7 @@ export const ledgerSchema = `
       CREATE TABLE IF NOT EXISTS calendar_links(person TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS roster(room TEXT, person TEXT, limits TEXT, share TEXT, PRIMARY KEY(room,person));
       CREATE TABLE IF NOT EXISTS passes(digest TEXT PRIMARY KEY, kind TEXT, room TEXT, issuedBy TEXT, expiry INTEGER);
+      CREATE UNIQUE INDEX IF NOT EXISTS one_shared_pass ON passes(room) WHERE kind='shared';
       CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY, platform TEXT, chat TEXT, room TEXT, title TEXT, history TEXT, UNIQUE(platform,chat));
       CREATE TABLE IF NOT EXISTS posts(seq INTEGER PRIMARY KEY, room TEXT, recipient TEXT, id TEXT UNIQUE, body TEXT, onceKey TEXT UNIQUE);
       CREATE INDEX IF NOT EXISTS room_stream ON posts(room,recipient,seq);
@@ -118,12 +143,21 @@ export class LedgerCore {
     const key = await derive(pass, salt, 64)
     const id = signup ? uid() : existing?.id
     if (signup) {
-      const name = line(body.name, 48)
-      check(!/[\p{C}]/u.test(name), 'Invalid name.', 400)
+      const name = displayName(body.name)
+      const username =
+        body.username === undefined || body.username === ''
+          ? 'member_' + randomBytes(8).toString('hex')
+          : handle(body.username)
       this.transaction(() => {
         check(
           this.run('INSERT OR IGNORE INTO people VALUES(?,?,?,?,?)', id, name, email, salt, key).changes,
           'This account exists. Sign in instead.',
+          409,
+        )
+        check(
+          this.run('INSERT OR IGNORE INTO member_profiles(account,username) VALUES(?,?)', id, username)
+            .changes,
+          taken,
           409,
         )
         if (onSignup) {
@@ -140,11 +174,41 @@ export class LedgerCore {
   who(token) {
     return (
       this.one(
-        'SELECT id,name,email FROM tickets JOIN people ON person=id WHERE proof=? AND until>?',
+        `SELECT id,name,email,username,bio FROM tickets JOIN people ON person=id
+          JOIN member_profiles ON account=people.id WHERE proof=? AND until>?`,
         hash(token),
         Date.now(),
       ) || null
     )
+  }
+  updateProfile(id, body) {
+    const name = displayName(body.name)
+    const username = handle(body.username)
+    const bio = typeof body.bio === 'string' ? body.bio.replaceAll('\r\n', '\n') : body.bio
+    if (bio !== undefined)
+      check(
+        // Allow line breaks and emoji joins, but reject other control and formatting characters.
+        typeof bio === 'string' && bio.length <= 160 && !/\p{C}/u.test(bio.replace(/[\n\u200d]/g, '')),
+        'Use up to 160 characters without control codes for your bio.',
+        400,
+      )
+    return this.transaction(() => {
+      check(
+        this.run(
+          'UPDATE OR IGNORE member_profiles SET username=?,bio=COALESCE(?,bio) WHERE account=?',
+          username,
+          bio?.trim() ?? null,
+          id,
+        ).changes,
+        taken,
+        409,
+      )
+      check(this.run('UPDATE people SET name=? WHERE id=?', name, id).changes, 'Please sign in again.', 401)
+      return this.one(
+        'SELECT name,username,bio FROM people JOIN member_profiles ON account=id WHERE id=?',
+        id,
+      )
+    })
   }
   signOut(token) {
     this.run('DELETE FROM tickets WHERE proof=?', hash(token))
@@ -228,6 +292,7 @@ export class LedgerCore {
     this.run('UPDATE rooms SET revision=revision+1 WHERE id=?', room)
   }
   code(person, room, kind) {
+    check(kind !== 'shared', 'Use a shared invitation.', 400)
     this.require(person, room, kind !== 'member')
     const token = randomBytes(6).toString('hex').toUpperCase()
     this.run('DELETE FROM passes WHERE expiry<=?', Date.now())
@@ -241,15 +306,62 @@ export class LedgerCore {
     )
     return token
   }
+  // Reusable links are opt-in. The owner can rotate or revoke one without
+  // changing existing memberships, single-use passes or channel pairings.
+  sharedInvite(person, room) {
+    this.require(person, room, true)
+    const code = randomBytes(12).toString('hex').toUpperCase()
+    const expires = Date.now() + day
+    this.run(
+      `INSERT INTO passes(digest,kind,room,issuedBy,expiry) VALUES(?,'shared',?,?,?)
+       ON CONFLICT(room) WHERE kind='shared' DO UPDATE SET
+       digest=excluded.digest, issuedBy=excluded.issuedBy, expiry=excluded.expiry`,
+      hash(code),
+      room,
+      person,
+      expires,
+    )
+    return { code, expires }
+  }
+  revokeSharedInvite(person, room) {
+    this.require(person, room, true)
+    this.run("DELETE FROM passes WHERE room=? AND kind='shared'", room)
+    return { revoked: true }
+  }
+  sharedInviteExpiry(person, room) {
+    if (this.require(person, room).creator !== person) return null
+    return (
+      this.one(
+        "SELECT expiry FROM passes WHERE room=? AND issuedBy=? AND kind='shared' AND expiry>?",
+        room,
+        person,
+        Date.now(),
+      )?.expiry ?? null
+    )
+  }
+  validMemberCode(code) {
+    if (!/^(?:[A-F0-9]{12}|[A-F0-9]{24})$/i.test(code)) return false
+    return !!this.one(
+      'SELECT 1 FROM passes WHERE digest=? AND kind=? AND expiry>?',
+      hash(code.toUpperCase()),
+      code.length === 24 ? 'shared' : 'member',
+      Date.now(),
+    )
+  }
   claim(code, kind) {
+    check(kind !== 'shared', 'Code expired or invalid.', 400)
+    const token = line(code, 24).toUpperCase()
+    const reusable = kind === 'member' && token.length === 24
     const row = this.one(
-      'DELETE FROM passes WHERE digest=? AND kind=? AND expiry>? RETURNING room,issuedBy',
-      hash(line(code, 24).toUpperCase()),
-      kind,
+      reusable
+        ? 'SELECT room,issuedBy FROM passes WHERE digest=? AND kind=? AND expiry>?'
+        : 'DELETE FROM passes WHERE digest=? AND kind=? AND expiry>? RETURNING room,issuedBy',
+      hash(token),
+      reusable ? 'shared' : kind,
       Date.now(),
     )
     check(row, 'Code expired or invalid.', 400)
-    this.require(row.issuedBy, row.room, kind !== 'member')
+    this.require(row.issuedBy, row.room, reusable || kind !== 'member')
     return row.room
   }
   join(person, code) {
@@ -344,14 +456,31 @@ export class LedgerCore {
     ).changes
     return changed ? post : null
   }
-  stream(person, room, privateView = false, limit = 250) {
+  stream(person, room, privateView = false, limit = 250, before) {
     this.require(person, room)
     const dest = privateView ? person : ''
     const order = privateView ? 'seq DESC' : "json_extract(body,'$.time') DESC, seq DESC"
+    const args = [room, dest]
+    let boundary = ''
+    if (before !== undefined) {
+      // Resolve only within the authenticated stream. Imported history may
+      // precede newer rows, while encrypted personal messages use sequence alone.
+      const cursor = this.one(
+        'SELECT seq' +
+          (privateView ? '' : ",json_extract(body,'$.time') AS time") +
+          ' FROM posts WHERE room=? AND recipient=? AND id=?',
+        room,
+        dest,
+        before,
+      )
+      check(cursor, 'Earlier messages unavailable.', 404)
+      boundary = privateView ? ' AND seq<?' : " AND (json_extract(body,'$.time'),seq)<(?,?)"
+      if (!privateView) args.push(cursor.time)
+      args.push(cursor.seq)
+    }
     return this.rows(
-      'SELECT id,body FROM posts WHERE room=? AND recipient=? ORDER BY ' + order + ' LIMIT ?',
-      room,
-      dest,
+      'SELECT id,body FROM posts WHERE room=? AND recipient=?' + boundary + ' ORDER BY ' + order + ' LIMIT ?',
+      ...args,
       limit,
     )
       .reverse()
@@ -367,7 +496,8 @@ export class LedgerCore {
   }
   members(room) {
     return this.rows(
-      `SELECT id,name,photos.version FROM roster JOIN people ON id=person
+      `SELECT id,name,username,bio,photos.version FROM roster JOIN people ON id=person
+       JOIN member_profiles ON account=people.id
        LEFT JOIN photos ON photos.scope='profile' AND photos.subject=people.id
        WHERE room=? ORDER BY roster.rowid`,
       room,

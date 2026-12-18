@@ -1,5 +1,8 @@
+import { voice, voiceBodyLimit } from './voice.mjs'
+import { download, sendBodyLimit } from './files.mjs'
 import { commands } from './commands.mjs'
 import { localComputers } from './local-computers.mjs'
+import { WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
@@ -47,7 +50,7 @@ export function application({
 }) {
   const db = new Ledger(directory)
   const computers = localComputers(env)
-  const rooms = workspace(db, env, provider, appTransport)
+  const rooms = workspace(db, env, provider, appTransport, computers.handle)
   const logo = createLogos(logoTransport, rooms.apps.known)
   const feeds = createChannels(rooms.bridge, env, transport)
   const external = env.RALLY_PUBLIC_ORIGIN
@@ -57,6 +60,12 @@ export function application({
   let photoJobs = 0
   const clear = setInterval(() => attempts.clear(), 60000).unref()
   const perform = commands(db, rooms, computers.handle)
+  const sockets = new WebSocketServer({
+    noServer: true,
+    clientTracking: false,
+    maxPayload: 1600,
+    perMessageDeflate: false,
+  })
   const server = createServer(async (req, res) => {
     const respond = (value, status = 200, type = 'application/json; charset=utf-8') => {
       if (!res.headersSent)
@@ -69,7 +78,7 @@ export function application({
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'",
+      "default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'",
     )
     try {
       const port = server.address().port
@@ -101,15 +110,9 @@ export function application({
         if (pathname === '/api/media') {
           check(me, 'Sign in.', 401)
           const room = line(searchParams.get('room'))
-          db.require(me.id, room)
-          const file = db.one(
-            'SELECT bytes FROM uploads WHERE room=? AND id=?',
-            room,
-            line(searchParams.get('id')),
-          )
-          check(file, 'Attachment unavailable.', 404)
-          res.setHeader('Content-Disposition', 'attachment; filename="rally-file"')
-          return respond(file.bytes, 200, 'application/octet-stream')
+          const { bytes, disposition } = download(db, me.id, room, line(searchParams.get('id')))
+          res.setHeader('Content-Disposition', disposition)
+          return respond(bytes, 200, 'application/octet-stream')
         }
         if (pathname === '/sample') return respond(MENU_HTML, 200, mime['.html'])
         const path = pathname === '/' ? '/index.html' : pathname
@@ -145,7 +148,18 @@ export function application({
           photoJobs--
         }
       }
-      const body = await jsonInput(req, action === 'action' ? 100000 : 40000)
+      if (action === 'voice' || action === 'send' || action === 'profile')
+        check(me, 'Please sign in first.', 401)
+      const body = await jsonInput(
+        req,
+        action === 'voice'
+          ? voiceBodyLimit
+          : action === 'send'
+            ? sendBodyLimit
+            : action === 'action'
+              ? 100000
+              : 40000,
+      )
       if (['signup', 'login', 'pair', 'invite', 'join'].includes(action)) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)
@@ -162,16 +176,56 @@ export function application({
         )
       if (action === 'signup' || action === 'login') {
         const token = await db.authenticate(body, action === 'signup')
+        rooms.calls.revoke(cookie)
         db.signOut(cookie)
         session(token)
         return respond({})
       }
       check(me, 'Please sign in first.', 401)
       check(body.actor === me.id, 'Your account changed. Please refresh.', 409)
+      if (action === 'profile') {
+        check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+        const key = 'profile:' + me.id
+        attempts.set(key, (attempts.get(key) || 0) + 1)
+        check(attempts.get(key) <= 20, 'Please retry in a minute.', 429)
+      }
       if (action === 'logout') {
+        rooms.calls.revoke(cookie)
         db.signOut(cookie)
         session('')
         return respond({})
+      }
+      if (action === 'call') return respond(rooms.calls.issue(me, body.room, cookie))
+      if (action === 'voice') {
+        db.require(me.id, line(body.room, 60))
+        check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+        const key = 'voice:' + me.id + ':' + body.op
+        attempts.set(key, (attempts.get(key) || 0) + 1)
+        check(
+          attempts.get(key) <=
+            (body.op === 'mazed' ? 3 : ['transcribe', 'turn'].includes(body.op) ? 12 : 120),
+          'Please retry in a minute.',
+          429,
+        )
+        const data = await voice(
+          env,
+          body,
+          provider,
+          async (fields) => {
+            const guard = () => {
+              check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+              db.require(me.id, body.room)
+            }
+            guard()
+            const result = await perform(me, 'send', fields)
+            guard()
+            return result
+          },
+          rooms.reserveTurn,
+        )
+        check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+        db.require(me.id, body.room)
+        return respond(data)
       }
       const response = await perform(me, action, body)
       check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
@@ -184,6 +238,25 @@ export function application({
       )
     }
   })
+  server.on('upgrade', (req, socket, head) => {
+    try {
+      const port = server.address().port
+      const origin = req.headers.origin
+      check(
+        req.url === '/call' &&
+          origin &&
+          ['http://127.0.0.1:' + port, 'http://localhost:' + port, external].includes(origin) &&
+          new URL(origin).host === req.headers.host,
+      )
+      const grant = rooms.calls.redeem(req.headers['sec-websocket-protocol'])
+      sockets.handleUpgrade(req, socket, head, (ws) => {
+        ws.binaryType = 'arraybuffer'
+        rooms.calls.attach(ws, grant)
+      })
+    } catch {
+      socket.destroy()
+    }
+  })
   return {
     async listen(port = 0) {
       await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok))
@@ -192,6 +265,8 @@ export function application({
     },
     async close() {
       clearInterval(clear)
+      rooms.calls.close()
+      sockets.close()
       await feeds.stop()
       await new Promise((resolve) => server.close(resolve))
       await computers.close()

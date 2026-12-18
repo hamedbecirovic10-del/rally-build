@@ -16,7 +16,6 @@ const singular = (word) => (word === 'repositories' ? 'repository' : word.replac
 const aliases = new Map()
 const fixed = new Set(['googlecalendar', 'gmail', 'github'])
 function register(slug, name) {
-  if (fixed.has(slug)) return
   for (const key of [normalize(name), normalize(slug)]) {
     if (
       key.length < 3 ||
@@ -44,18 +43,24 @@ export function lookupIntent(text, live) {
   const words = normalize(text).split(' ')
   const targets = words.map(singular).filter((r) => resources.has(r) && r !== 'list')
   if (targets.length !== 1) return
+  const found = namedApps(text, live)
+  if (found.size === 1 && !fixed.has([...found][0])) return { app: [...found][0], resource: targets[0] }
+}
+
+export function namedApps(text, live) {
+  const words = normalize(text).split(' ')
   const found = new Set()
   for (let i = 0; i < words.length; i++) {
     for (let n = Math.min(6, words.length - i); n > 0; n--) {
       const phrase = words.slice(i, i + n).join(' ')
       const slug = aliases.get(phrase) || live?.get(phrase)
-      if (!slug || fixed.has(slug)) continue
+      if (!slug) continue
       found.add(slug)
       i += n - 1
       break
     }
   }
-  if (found.size === 1) return { app: [...found][0], resource: targets[0] }
+  return found
 }
 
 export function liveNames(items) {
@@ -74,25 +79,34 @@ export function liveNames(items) {
   return names
 }
 
-export function eligible(tool, app, resource) {
+export function safeRead(tool, app, args = {}) {
   if (
-    !resources.has(resource) ||
     !Array.isArray(tool?.tags) ||
     !tool.tags.includes('readOnlyHint') ||
-    tool.tags.some((t) => /destructive|updateHint|createHint|deleteHint|admin|deprecated/i.test(t)) ||
+    tool.tags.some((t) =>
+      /destructive|updateHint|createHint|deleteHint|writeHint|admin|deprecated|^auth$/i.test(t),
+    ) ||
     tool.is_deprecated ||
     tool.deprecated?.is_deprecated ||
     tool.no_auth ||
     tool.toolkit?.slug !== app ||
     !/^\d{8}_\d+$/.test(tool.version) ||
     !tool.input_parameters ||
+    typeof tool.input_parameters !== 'object' ||
+    Array.isArray(tool.input_parameters) ||
+    (tool.input_parameters.type !== undefined && tool.input_parameters.type !== 'object') ||
     (tool.input_parameters.required !== undefined &&
-      (!Array.isArray(tool.input_parameters.required) || tool.input_parameters.required.length)) ||
+      (!Array.isArray(tool.input_parameters.required) ||
+        tool.input_parameters.required.some((field) => !Object.hasOwn(args, field)))) ||
     !/^[A-Z0-9_]{3,140}$/.test(tool.slug)
   )
     return false
+  return tool.slug.startsWith(app.toUpperCase() + '_')
+}
+
+export function eligible(tool, app, resource) {
+  if (!resources.has(resource) || !safeRead(tool, app)) return false
   const prefix = app.toUpperCase() + '_'
-  if (!tool.slug.startsWith(prefix)) return false
   const [verb, ...parts] = tool.slug.slice(prefix.length).toLowerCase().split('_')
   // Only list-shaped operations with no caller-supplied arguments. Reject
   // arbitrary verbs, side effects, nested proxies, auth and unrecognized nouns.

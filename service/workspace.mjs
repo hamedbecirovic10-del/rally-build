@@ -1,5 +1,11 @@
 import { check, line, hash, uid } from './ledger-core.mjs'
 import { personal, shared, explicit, choose, clock, proposal } from './choices.mjs'
+import { attach, decodeFiles, documents } from './files.mjs'
+import { researchQuery, followUp } from './research.mjs'
+import { prepareVoiceNote } from './voice-notes.mjs'
+import { groupCalls } from './group-call.mjs'
+import { createConsensus } from './consensus.mjs'
+import { taskReviews, asksForReview } from './task-review.mjs'
 import { brain } from './reasoning.mjs'
 import { agentContext } from './context.mjs'
 import { MENU_URL } from './menu.mjs'
@@ -19,6 +25,7 @@ const tag = /(?:^|\s)@rally(?=[\s,.!?:]|$)/i
 const privateCount =
   /unread (?:gmail|e-?mail|inbox)|unread messages?.*gmail|gmail.*unread|github issues|issues i (?:opened|created)/i
 const toRef = (...args) => hash(JSON.stringify(args))
+const messageKey = (room, actor, priv, nonce) => toRef('app', room, actor, priv, line(nonce, 100))
 
 export function createWorkspace(
   createBrowser,
@@ -34,10 +41,50 @@ export function createWorkspace(
   const apps = createApps({ guard, env, transport: appTransport })
   const book = accountBook(db, apps)
   const actions = actionDesk(db, apps, book, demo)
+  const calls = groupCalls({
+    db,
+    env,
+    provider,
+    ask: async ({ room, id, name }, request) => {
+      guard(id, room)
+      const post = record(room, {
+        actor: id,
+        author: name,
+        text: ('@Rally ' + request).trim(),
+        spoken: true,
+        platform: 'call',
+      })
+      if (!request) return answer(id, room, false, 'I’m listening. What would you like to know?')
+      // A group microphone never authorizes use of a personal account or a private chat.
+      return safeReply(id, room, post, false, true)
+    },
+  })
+  const consensus = createConsensus(db)
+  const reviews = taskReviews(db, ai, artifact)
   const working = new Map()
+  // An HTTP server or state object owns one workspace. Reserve the private
+  // post key before the first billable transcription. Committed posts remain
+  // the source of truth for retries after the reservation or process ends.
+  const pendingTurns = new Set()
+  function reserveTurn(actor, room, nonce) {
+    const key = messageKey(room, actor, true, nonce)
+    check(!pendingTurns.has(key), 'That voice turn is already processing.', 409)
+    check(
+      !db.one('SELECT 1 FROM posts WHERE onceKey=?', key),
+      'That turn is already in your private chat.',
+      409,
+    )
+    pendingTurns.add(key)
+    return () => pendingTurns.delete(key)
+  }
   const personalApp = (text) => {
     const request = text.replace(tag, ' ').trim()
-    return !!actionIntent(request) || privateCount.test(request) || !!apps.intent(request)
+    return (
+      !!actionIntent(request) ||
+      privateCount.test(request) ||
+      !!apps.intent(request) ||
+      !!apps.contextIntent(request)
+    )
   }
   const localOnly = (text) => personalApp(text) || Object.keys(personal(text)).length > 0
 
@@ -51,14 +98,34 @@ export function createWorkspace(
       ...top,
       room: {
         ...groups.find((g) => g.id === id),
-        members: db.members(id).map(({ name, id, photo }) => ({ id, name, photo })),
+        members: db
+          .members(id)
+          .map(({ name, id, photo, username, bio }) => ({ id, name, photo, username, bio })),
         working: working.has(id),
+        call: calls.status(id),
+        telegram:
+          info.creator === me.id
+            ? {
+                configured: !!env.TELEGRAM_BOT_TOKEN && (!env.STATE || !!env.TELEGRAM_WEBHOOK_SECRET),
+                username: /^[a-zA-Z0-9_]{5,32}$/.test(env.TELEGRAM_USERNAME) ? env.TELEGRAM_USERNAME : null,
+              }
+            : undefined,
+        discord:
+          info.creator === me.id
+            ? {
+                configured: !!env.DISCORD_BOT_TOKEN,
+                client: /^[0-9]{10,22}$/.test(env.DISCORD_CLIENT_ID) ? env.DISCORD_CLIENT_ID : null,
+              }
+            : undefined,
         linq: info.creator === me.id ? linqStatus(env) : undefined,
         whatsapp: info.creator === me.id ? whatsappStatus(env) : undefined,
+        sharedInviteExpiry: info.creator === me.id ? db.sharedInviteExpiry(me.id, id) : null,
         share: db.prefs(me.id, id, 'share'),
         messages: db.stream(me.id, id),
         private: db.stream(me.id, id, true),
         actions: actions.history(me.id, id),
+        consensus: consensus.view(me.id, id),
+        review: reviews.view(me.id, id),
         plan: db.proposal(me.id, id),
         tasks: db.collection(me.id, id, 'task'),
         decisions: db.collection(me.id, id, 'decision'),
@@ -127,7 +194,7 @@ export function createWorkspace(
       answer(me.id, room, true, yes ? 'Shared that message.' : 'Kept private.')
     })
   }
-  function localControl(me, room, text) {
+  function localControl(me, room, text, spoken = false) {
     const intent = personal(text, db.prefs(me.id, room, 'limits'))
     db.prefs(me.id, room, 'share', null)
     if ('limits' in intent) {
@@ -139,7 +206,8 @@ export function createWorkspace(
     if (intent.clarifyBudget)
       return 'Kept private. I couldn’t confirm a spending limit. To set one, say “My maximum is €…” with the amount per person.'
     if (intent.hold) return 'Kept private. No changes were made to your limits.'
-    if (intent.publish) {
+    if (spoken && intent.publish) intent.preview = intent.publish
+    if (!spoken && intent.publish) {
       record(room, { author: me.name, actor: me.id, text: intent.publish })
       return 'Shared only “' + intent.publish + '” in the group.'
     }
@@ -243,8 +311,25 @@ export function createWorkspace(
     const request = (priv ? post.text.replace(/^@rally\b/i, '') : post.text.replace(tag, ' '))
       .replace(/^[\s,:]+/, '')
       .trim()
+    if (!priv) {
+      const result = consensus.start(person, room, post, request)
+      if (result) return reply(result, { choiceOf: post.id })
+    }
+    if (!post.media?.length && asksForReview(request)) {
+      if (external) return reply('Open the group in Rally and ask me to extract action items for review.')
+      const result = await reviews.prepare(person, room, post, priv, personalApp)
+      return reply(result.text, { model: result.model, reviewOf: post.id })
+    }
     const intent = actionIntent(request)
+    if (priv && post.media?.length && Object.keys(personal(request)).length && !intent)
+      return reply('Your file stays here. Send a separate message for private constraints or sharing.', {
+        control: true,
+      })
     if (intent) {
+      if (post.media?.length)
+        return reply(
+          'I can read files here. For an app action, review the details in a separate message without attachments.',
+        )
       if (external) return reply('Open your private Rally chat to prepare a connected app action.')
       try {
         if (
@@ -284,6 +369,23 @@ export function createWorkspace(
         return priv ? 'Draft unavailable.' : reply('Check your private agent chat. Nothing has been sent.')
       }
     }
+    const list = /^(?:add tasks|(?:create |make )?(?:a )?checklist)\s*[:\n]\s*([\s\S]+)$/i.exec(request)
+    if (list && !priv) {
+      const tasks = [
+        ...new Set(
+          list[1]
+            .split(/[;\n]+/)
+            .map((x) => x.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, ''))
+            .filter(Boolean),
+        ),
+      ]
+      if (!tasks.length || tasks.length > 20 || tasks.some((t) => t.length > 300))
+        return reply('Add up to 20 items, one per line, with 300 characters or fewer per item.')
+      db.transaction(() => {
+        for (const task of tasks) artifact(room, 'task', task, post)
+      })
+      return reply('Added ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + ' to our checklist.')
+    }
     const command = /^(?:add (?:a )?task|todo|task|decision|remember)[: ]+(.{1,500})$/is.exec(request)
     if (command && !priv) {
       const note = /^(?:decision|remember)/i.test(request)
@@ -299,6 +401,16 @@ export function createWorkspace(
       const tasks = db.collection(person, room, 'task')
       const checklist = tasks.map((t) => (t.done ? '✓ ' : '○ ') + t.text).join('\n')
       return reply(checklist || 'Nothing on the checklist yet.')
+    }
+    const appQuery = apps.contextIntent(request)
+    if (appQuery) {
+      if (external || !priv) return reply('Ask me in your private Rally chat to check your connected apps.')
+      const { text, model, pick } = await apps.context(person, room, appQuery, {
+        book,
+        accountId,
+        summarize: ai.appSummary,
+      })
+      return reply(text, { control: true, model, pick })
     }
     const lookup = apps.intent(request)
     if (privateCount.test(request) || lookup) {
@@ -366,39 +478,100 @@ export function createWorkspace(
         })
     }
     const direct = messageLink(request)
-    const meal = /\b(?:dinner|book a table|reservation|plan (?:a )?meal|restaurant|check menu)\b/i.test(
-      request,
-    )
-    const followUp = /^(?:replan|plan|when|update|find the best dinner slot|find a time)?[.!?]*$/i.test(
-      request,
-    )
-    if (!priv && (meal || followUp)) {
+    const recent = db
+      .stream(person, room, false, 32)
+      .filter((m) => !m.bot && !m.artifact && !m.control && !personalApp(m.text))
+    const ping = !priv && !post.media?.length && /^[.!?\s]*$/.test(request)
+    const prior = ping ? followUp(post, recent) : undefined
+    const question = prior?.text?.replace(tag, ' ').trim() || (prior?.media?.length ? '' : request)
+    const files = external ? [] : documents(db, person, room, post, prior)
+    const planRequest =
+      /^(?:replan|plan|when|update|find the best dinner slot|find a time|(?:please )?plan (?:a |our )?(?:dinner|meal)|check (?:the )?menu)[.!?]*$/i.test(
+        request,
+      )
+    const meal =
+      direct &&
+      /\b(?:plan (?:a |our )?(?:dinner|meal)|book a table|prepare (?:a )?reservation|find (?:a |the best )?(?:dinner )?slot)\b/i.test(
+        request.replace(direct, ' '),
+      )
+    if (
+      !priv &&
+      !files.length &&
+      (direct === MENU_URL ||
+        planRequest ||
+        (meal && direct && !demo && !external) ||
+        (ping && (!prior || messageLink(question) === MENU_URL)))
+    ) {
       const relevant = planningRows()
       const link = direct ? post : relevant.findLast((m) => messageLink(m.text) === MENU_URL)
       const url = link && messageLink(link.text)
-      if (meal || url === MENU_URL) {
-        if (!url) return reply('Add the sample menu or include a menu link with your request. Not booked.')
-        if (url !== MENU_URL && (external || url !== direct || demo))
-          return reply('Only the sample menu is available in demo chats. Not booked.')
+      if (url === MENU_URL || (direct && !external && !demo && meal))
         return schedule(person, room, relevant, link, url, null)
-      }
     }
     let page
-    if (direct && !external && /\b(?:read|research|check|summarize|compare)\b/i.test(request)) {
+    if (
+      direct &&
+      !external &&
+      !files.length &&
+      /\b(?:read|research|check|summarize|compare|open|browse|look at|review|what|menu|dinner|restaurant|price)\b/i.test(
+        request.replace(direct, ' '),
+      )
+    ) {
       try {
         page = await browser.read(person, room, direct, priv)
       } catch {
-        return reply('I couldn’t read that public page. Paste its text here or check the web settings.')
+        return reply('I couldn’t read that public page. Paste its text or attach the document here.')
       }
     }
-    const input = agentContext({ db, person, room, post, request, priv, localOnly, page })
-    const result = await ai.respond(input, () => {
-      if (page) return page.title + '\n' + page.text.slice(0, 1200)
-      const selected = input.evidence.slice(0, 5)
-      return selected.length
-        ? 'Local recap\n' + selected.map((m) => m.by + ' · ' + m.body.slice(0, 250)).join('\n')
-        : 'I can help with tasks, decisions and plans. Connect a model for open-ended questions.'
+    // Never invoke app actions or click through a previous participant’s link
+    // on a bare ping. Only the current sender can delegate a public search.
+    const turns = recent.filter(
+      (m) => m.id !== post.id && m.time <= post.time && post.time - m.time < 30 * 60 * 1000,
+    )
+    const search =
+      !external &&
+      !files.length &&
+      !direct &&
+      (!ping || prior?.actor === post.actor) &&
+      env.RALLY_PUBLIC_WEB === '1' &&
+      researchQuery(question, turns, [...db.members(room).map((m) => m.name), ...turns.map((m) => m.author)])
+    if (search) {
+      const found = await ai.search(search)
+      if (found) return reply(found.value, { model: found.model, sources: found.sources })
+    }
+    const input = agentContext({
+      db,
+      person,
+      room,
+      post,
+      request:
+        question ||
+        (files.length ? 'Summarize these files.' : 'What is the group trying to decide right now?'),
+      priv,
+      localOnly,
+      excludePublic: personalApp,
+      page,
     })
+    const choice = consensus.view(person, room)
+    if (choice?.status === 'matched') {
+      input.groupChoice = { question: choice.question, result: choice.options[choice.winner] }
+    }
+    if (post.spoken) input.delivery = 'Short spoken answer. Use natural sentences and avoid markdown.'
+    if (!search && env.RALLY_PUBLIC_WEB !== '1' && !page) input.web = 'No live search configured.'
+    if (search) input.web = 'Live search failed. Do not claim verification.'
+    const result = await ai.respond(
+      input,
+      () => {
+        if (files.length) return 'I couldn’t analyze the attachment right now. It’s still available here.'
+        if (search) return 'I couldn’t verify live results right now. Try the search again shortly.'
+        if (page) return page.title + '\n' + page.text.slice(0, 1200)
+        const selected = input.evidence.slice(0, 5)
+        return selected.length
+          ? 'Local recap\n' + selected.map((m) => m.by + ' · ' + m.body.slice(0, 250)).join('\n')
+          : 'I can help with tasks, decisions and plans. Connect a model for open-ended questions.'
+      },
+      files,
+    )
     return reply(result.value, { model: result.model })
   }
 
@@ -407,7 +580,12 @@ export function createWorkspace(
     try {
       return await respond(user, room, post, priv, external, accountId)
     } catch {
-      return answer(user, room, priv, 'I couldn’t verify those details. Please try again. Not booked.')
+      return answer(
+        user,
+        room,
+        priv,
+        'I couldn’t complete that request. Check the latest messages before retrying.',
+      )
     } finally {
       if (!priv) {
         const left = working.get(room) - 1
@@ -417,9 +595,25 @@ export function createWorkspace(
     }
   }
 
-  async function send(me, room, { text, private: priv, nonce, replyTo, accountId }) {
+  async function send(
+    me,
+    room,
+    { text, private: priv, nonce, replyTo, accountId, files, voiceNote, spoken = false },
+  ) {
     guard(me.id, room)
-    text = line(text, 8000)
+    check(
+      typeof spoken === 'boolean' && (!spoken || priv === true),
+      'Spoken requests start in private chat.',
+      400,
+    )
+    if (spoken && typeof text === 'string') {
+      text = text.trim().replace(/^(?:hey[ ,]+)?@?rally[,.:! ]+\s*/i, '')
+    }
+    if (voiceNote !== undefined)
+      check(!files && !spoken && !accountId && !text && !replyTo, 'Send the recording separately.', 400)
+    const uploads = voiceNote !== undefined ? [await prepareVoiceNote(voiceNote)] : decodeFiles(files)
+    if (voiceNote !== undefined) guard(me.id, room)
+    text = uploads.length && !text ? '' : line(text, 8000)
     check(typeof priv === 'boolean', 'Choose a conversation.', 400)
     if (accountId !== undefined)
       check(
@@ -427,7 +621,7 @@ export function createWorkspace(
         'Select an account in private chat.',
         400,
       )
-    const key = toRef('app', room, me.id, priv, line(nonce, 100))
+    const key = messageKey(room, me.id, priv, nonce)
     const fields = { text, author: me.name, actor: me.id }
     if (replyTo !== undefined) {
       check(!priv, 'Replies are available in group chat.', 400)
@@ -442,28 +636,44 @@ export function createWorkspace(
       fields.quote = {
         id: original.id,
         author: original.author,
-        text: Array.from(original.text || 'Attachment')
+        text: Array.from(original.text || (original.media?.[0]?.voice ? 'Voice message' : 'Attachment'))
           .slice(0, 200)
           .join(''),
       }
     }
+    function save(recipient, write) {
+      if (!uploads.length) return write()
+      return db.transaction(() => {
+        if (db.one('SELECT 1 FROM posts WHERE onceKey=?', key)) return
+        fields.media = attach(db, room, recipient, uploads)
+        return write()
+      })
+    }
     if (priv) {
-      const control = localOnly(text)
-      const post = db.write(room, me.id, { ...fields, control }, key)
-      if (!post) return
-      const local = actionIntent(text) ? db.prefs(me.id, room, 'share', null) : localControl(me, room, text)
+      const control = localOnly(text) || uploads.length > 0
+      const post = save(me.id, () => db.write(room, me.id, { ...fields, control, spoken }, key))
+      if (!post || voiceNote !== undefined) return
+      const local =
+        actionIntent(text) || uploads.length
+          ? db.prefs(me.id, room, 'share', null)
+          : localControl(me, room, text, spoken)
       if (local) return answer(me.id, room, true, local, { control: true })
       return safeReply(me.id, room, post, true, false, accountId)
     }
     const mentioned = tag.test(text)
-    const post = record(
-      room,
-      {
-        ...fields,
-        artifact:
-          mentioned && /^(?:add task|todo|task|decision|remember)[: ]/i.test(text.replace(tag, '').trim()),
-      },
-      key,
+    const post = save('', () =>
+      record(
+        room,
+        {
+          ...fields,
+          artifact:
+            mentioned &&
+            /^(?:add tasks?|(?:make |create )?(?:a )?checklist|todo|task|decision|remember)[: \n]/i.test(
+              text.replace(tag, '').trim(),
+            ),
+        },
+        key,
+      ),
     )
     if (post && mentioned) return safeReply(me.id, room, post, false, false)
   }
@@ -514,5 +724,23 @@ export function createWorkspace(
       return null
     },
   }
-  return { state, send, share, sample, addTask, apps, book, actions, bridge, close: () => browser.close() }
+  return {
+    state,
+    send,
+    reserveTurn,
+    calls,
+    share,
+    sample,
+    addTask,
+    consensus,
+    reviews,
+    apps,
+    book,
+    actions,
+    bridge,
+    close: () => {
+      calls.close()
+      return browser.close()
+    },
+  }
 }

@@ -33,10 +33,10 @@
   "vars": {
     "RALLY_PUBLIC_ORIGIN": "https://rally-build.winter-tree-d3ea.workers.dev",
     "RALLY_DEMO": "1",
-    "OPENAI_PRIMARY": "gpt-4.1-mini",
+    "OPENAI_PRIMARY": "gpt-5.4",
     "OPENAI_BACKUP": "gpt-5.4-mini",
-    "ANTHROPIC_PRIMARY": "claude-haiku-4-5",
-    "ANTHROPIC_BACKUP": "claude-sonnet-4-6",
+    "ANTHROPIC_PRIMARY": "claude-sonnet-4-6",
+    "ANTHROPIC_BACKUP": "claude-haiku-4-5",
     "RALLY_FRONTEND_ORIGIN": "https://rally.empyre.site"
   }
 }

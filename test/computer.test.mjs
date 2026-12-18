@@ -348,3 +348,59 @@ test('Stop aborts pending requests without a late fetch replacing a newly opened
   assert.equal(calls.pages.length, 2)
   assert.deepEqual(await handle(status), current)
 })
+
+test('public navigation accepts brief search terms, strips tracking, and bounds canonical redirects', async () => {
+  const requests = []
+  const { handle } = fixture({
+    fetchPublic: async (url, options) => {
+      requests.push(url)
+      assert.equal(options.redirect, 'manual')
+      if (requests.length === 1)
+        return new Response(null, { status: 308, headers: { location: '/public/?page=2' } })
+      return new Response('Public page')
+    },
+  })
+  const frame = await handle({ op: 'open', url: 'public.example.org/find?q=cheap+food+€2&fbclid=tracking' })
+  assert.deepEqual(requests, [
+    'https://public.example.org/find?q=cheap+food+%E2%82%AC2',
+    'https://public.example.org/public/?page=2',
+  ])
+  assert.equal(frame.url, requests[1])
+  for (const suffix of [
+    '?key=secret',
+    '?q=token+please',
+    '?q=p%40ssword',
+    '?q=hi&q=repeat',
+    '?name=test',
+    '?q=https%3A%2F%2Fprivate.org',
+    '?q=' + 'a'.repeat(65),
+  ]) {
+    await assert.rejects(handle({ ...site, url: site.url + suffix }), /direct public HTTPS/)
+  }
+  assert.equal(requests.length, 2)
+  for (const location of [
+    'https://unrelated.org',
+    '//127.0.0.1',
+    'http://public.example.org',
+    '/auth',
+    '/path?token=secret',
+    '/menu',
+  ]) {
+    let count = 0
+    const blocked = fixture({
+      fetchPublic: async () => {
+        count++
+        return new Response(null, { status: 302, headers: { location } })
+      },
+    })
+    await assert.rejects(blocked.handle(site), failure)
+    assert.equal(count, 1)
+    assert.equal(blocked.calls.launches, 0)
+  }
+  let count = 0
+  const chain = fixture({
+    fetchPublic: async () => new Response(null, { status: 307, headers: { location: '/menu/' + ++count } }),
+  })
+  await assert.rejects(chain.handle(site), /Too many redirects/)
+  assert.equal(count, 4)
+})

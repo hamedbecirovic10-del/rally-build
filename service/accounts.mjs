@@ -100,5 +100,10 @@ export function accountBook(db, apps) {
     const result = await manage(person, { action: 'connections' })
     return result.accounts.filter((a) => a.slug === slug)
   }
-  return { manage, preferred, list, key }
+  // A briefing must not update a shared plan or its calendar fingerprint.
+  async function forContext(person) {
+    const result = await apps.manage(person, { action: 'connections' })
+    return decorate(person, result.accounts)
+  }
+  return { manage, preferred, list, key, forContext }
 }

@@ -600,13 +600,25 @@ export function createChannels(bridge, env = process.env, transport = {}) {
     }
   }
 
+  let gateway
+  function startDiscord() {
+    if (!discord || signal.aborted) return
+    return (gateway ??= discordGateway(
+      discord,
+      discordMessage,
+      transport.WebSocket ?? WebSocket,
+      signal,
+      warn,
+    ))
+  }
   return {
     hook,
+    startDiscord,
     start() {
       if (started || signal.aborted) return
       started = true
       if (tg && !secret) void poll()
-      if (discord) discordGateway(discord, discordMessage, transport.WebSocket ?? WebSocket, signal, warn)
+      startDiscord()
     },
     stop: () => controller.abort(),
   }

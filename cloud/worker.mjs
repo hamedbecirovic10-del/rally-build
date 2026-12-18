@@ -1,13 +1,15 @@
 import { terminalSession, claimTerminalJob } from './terminal.mjs'
 import { outbound } from './transport.mjs'
 import { webhooks } from './webhooks.mjs'
+import { hostedDiscord } from './discord.mjs'
 import { DurableObject } from 'cloudflare:workers'
 import { createWorkspace } from '../service/workspace.mjs'
+import { viewerMessage } from '../service/browser-public.mjs'
 import { createComputer } from '../service/computer.mjs'
 import { check } from '../service/ledger-core.mjs'
 import { MENU_HTML } from '../service/menu.mjs'
 import { CloudLedger } from './ledger.mjs'
-import { cloudBrowser, launchBrowser } from './browser.mjs'
+import { cloudBrowser, launchBrowser, edgeReader } from './browser.mjs'
 import { hostedApi, failure } from './http.mjs'
 
 // This object has no public fetch endpoint. Only the authenticated state
@@ -16,12 +18,10 @@ export class PrivateComputer extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.terminal = terminalSession(ctx.storage, env)
+    this.fetchPublic = edgeReader(env)
     this.driver = createComputer({
       launch: () => launchBrowser(env.BROWSER),
-      fetchPublic:
-        env.RALLY_PUBLIC_WEB === '1' && !env.LOCAL_SIMULATION
-          ? (url, options) => fetch(url, options)
-          : undefined,
+      fetchPublic: this.fetchPublic,
     })
   }
   async shell(input) {
@@ -32,12 +32,9 @@ export class PrivateComputer extends DurableObject {
       const result = await this.driver.handle(input)
       if (result.active && input.op !== 'status') await this.ctx.storage.setAlarm(result.expires)
       if (input.op === 'stop') await this.ctx.storage.deleteAlarm()
-      return result
-    } catch {
-      return {
-        error:
-          'Cannot open this page. Use a direct public HTTPS address without a query or try the sample menu.',
-      }
+      return { ...result, publicWeb: !!this.fetchPublic }
+    } catch (error) {
+      return { error: viewerMessage(error) }
     }
   }
   async alarm() {
@@ -57,11 +54,37 @@ export class RallyState extends DurableObject {
       return result
     }
     const rooms = createWorkspace(cloudBrowser(db, computer), db, env, outbound, outbound)
+    this.calls = rooms.calls
     this.claimJob = (headers) => claimTerminalJob(db, env.RALLY_SHELL_KEY, headers)
     this.hook = webhooks(rooms.bridge, env, { fetch: outbound })
+    this.discord = hostedDiscord(ctx, rooms.bridge, env, { fetch: outbound })
     this.api = hostedApi({ db, rooms, computer, env })
   }
+  async alarm() {
+    await this.discord?.alarm()
+  }
   fetch(request) {
+    this.discord?.start()
+    if (new URL(request.url).pathname === '/call') {
+      try {
+        check(
+          request.headers.get('Origin') === this.env.RALLY_FRONTEND_ORIGIN &&
+            request.headers.get('Upgrade')?.toLowerCase() === 'websocket',
+        )
+        const grant = this.calls.redeem(request.headers.get('Sec-WebSocket-Protocol'))
+        const [client, server] = Object.values(new WebSocketPair())
+        server.binaryType = 'arraybuffer'
+        server.accept()
+        this.calls.attach(server, grant)
+        return new Response(null, {
+          status: 101,
+          webSocket: client,
+          headers: { 'Sec-WebSocket-Protocol': 'rally-v1' },
+        })
+      } catch (error) {
+        return failure(error)
+      }
+    }
     if (new URL(request.url).pathname === '/redeem-terminal') {
       const allowed = request.method === 'POST' && this.claimJob(request.headers)
       return new Response(null, { status: allowed ? 204 : 403, headers: { 'cache-control': 'no-store' } })
@@ -76,7 +99,12 @@ export default {
     try {
       const { pathname, origin } = new URL(request.url)
       check(origin === env.RALLY_PUBLIC_ORIGIN, 'Unknown host.')
-      if (pathname === '/redeem-terminal' || pathname.startsWith('/api/') || pathname.startsWith('/hooks/')) {
+      if (
+        pathname === '/call' ||
+        pathname === '/redeem-terminal' ||
+        pathname.startsWith('/api/') ||
+        pathname.startsWith('/hooks/')
+      ) {
         const state = env.STATE.get(env.STATE.idFromName('workspace-v1'))
         return await state.fetch(request)
       }

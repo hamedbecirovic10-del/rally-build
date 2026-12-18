@@ -486,3 +486,63 @@ test('shared browser and terminal limits cap bursts across users but keep status
   assert.equal(calls.length, 183)
   assert.equal(jobs.length, 63)
 })
+
+test('uploaded files are scoped, encrypted, replay safe and downloaded with their original safe filename', async (t) => {
+  const { db, request, group, signup } = fixture(t)
+  const { owner, member, room } = await group()
+  const out = await signup('Different')
+  const files = [{ name: 'pitch notes.md', data: Buffer.from('PRIVATE_FILE_CANARY').toString('base64') }]
+  const send = { room, nonce: randomUUID(), text: 'Summarize this', private: true, files }
+  await member.post('send', send)
+  await member.post('send', send)
+  const { room: r } = await member.state(room)
+  assert.equal(r.private.filter((m) => m.media?.length).length, 1)
+  const u = r.private.find((m) => m.media)?.media[0].url
+  const get = (url, p) => request(url, { cookie: p.cookie })
+  assert.equal((await request(u)).status, 401)
+  assert.equal((await get(u, owner)).status, 404)
+  assert.equal((await get(u, out)).status, 403)
+  const downloaded = await get(u, member)
+  assert.match(downloaded.headers.get('content-disposition'), /pitch%20notes.md/)
+  assert.equal(await downloaded.text(), 'PRIVATE_FILE_CANARY')
+  assert.doesNotMatch(JSON.stringify(await owner.state(room)), /pitch notes|PRIVATE_FILE_CANARY/)
+  for (const row of db.rows('SELECT bytes FROM uploads'))
+    assert(!Buffer.from(row.bytes).includes('PRIVATE_FILE_CANARY'))
+  const groupFile = {
+    ...send,
+    nonce: randomUUID(),
+    text: '',
+    private: false,
+    files: [{ name: 'team.csv', data: Buffer.from('team,goals').toString('base64') }],
+  }
+  await member.post('send', groupFile)
+  const posts = (await owner.state(room)).room.messages
+  assert.equal(posts.length, 1)
+  const shared = posts[0].media[0].url
+  assert.equal(await (await get(shared, owner)).text(), 'team,goals')
+  assert.equal((await get(shared, out)).status, 403)
+  for (const file of [
+    { name: 'pretend.pdf', data: files[0].data },
+    { name: 'bad.png', data: 'AA==' },
+    { name: 'a.txt', data: 'notb64' },
+    { name: '../index.html', data: 'aw==' },
+  ])
+    await member.post('send', { ...send, nonce: randomUUID(), files: [file] }, 400)
+  await member.post('send', { ...send, nonce: randomUUID(), files: Array(5).fill(files[0]) }, 400)
+  await member.post(
+    'send',
+    { ...send, nonce: randomUUID(), files: [{ name: 'file.txt', data: 'A'.repeat(4300000) }] },
+    413,
+  )
+})
+test('voice options and call controls require a current member, matching actor and configured provider', async (t) => {
+  const { group, signup, json } = fixture(t)
+  const { owner, member, room } = await group()
+  const out = await signup('Guest')
+  const body = { op: 'options', room }
+  await json('voice', { body }, 401)
+  await out.post('voice', body, 403)
+  await member.post('voice', { ...body, actor: owner.me.id }, 409)
+  assert.deepEqual(await member.post('voice', body), { mazed: false, openai: false })
+  await member.post('voice', { ...body, op: 'mazed' }, 503)
+})

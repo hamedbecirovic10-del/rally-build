@@ -48,6 +48,29 @@ async function fixture(t, offline = false) {
   return { a, b, room, other, db, app, send, calls, publicPost, bury }
 }
 
+test('one message can supply several independently tracked tasks in shared and private answers', async (t) => {
+  const { a, b, room, db, app, send, calls, bury } = await fixture(t)
+  await send(
+    a,
+    '@Rally create a checklist:\n- Test the projector tomorrow\n- Prepare our presentation slides tomorrow',
+  )
+  const [first, second] = app.state(a, room).room.tasks
+  assert.equal(first.source.id, second.source.id)
+  db.run('UPDATE artifacts SET done=1 WHERE id=?', first.id)
+  bury()
+  await send(a, '@Rally Was müssen wir für die Präsentation vorbereiten?', false, first.source.id)
+  await send(b, 'Which two tasks did we agree on for tomorrow?', true)
+  assert.equal(calls.length, 2)
+  for (const { evidence } of calls) {
+    const tasks = evidence.filter((e) => e.kind === 'task')
+    assert.equal(tasks.length, 2)
+    assert.equal(tasks.find((e) => e.body === first.text).done, true)
+    assert.equal(tasks.find((e) => e.body === second.text).done, false)
+    assert.equal(new Set(evidence.map((e) => e.ref)).size, evidence.length)
+    assert(evidence.length <= 24)
+  }
+})
+
 test('older commitments recover their original messages, sibling links, replies and task state', async (t) => {
   const { a, b, room, db, app, send, calls, publicPost, bury } = await fixture(t)
   const original = publicPost('We chose a sapphire enclosure for [[Beacon]] #launch', {
@@ -199,4 +222,128 @@ test('short follow-ups use recent public topics while older private matches stay
   await send(a, 'Can you revisit the juniper trial?', true)
   await send(b, '@Rally Can you revisit the juniper trial?')
   assert.doesNotMatch(JSON.stringify(calls.slice(-2)), /BRAINSTORM_CANARY/)
+})
+
+test('public budgets survive retrieval and a short ping answers the latest open request', async (t) => {
+  const { a, b, send, calls } = await fixture(t)
+  await send(b, 'Dinner today?')
+  await send(b, 'Just have 2 Euros')
+  await send(a, 'My max is €13. Keep this secret.', true)
+  await send(a, '@Rally Where should we go to eat?')
+  assert.ok(calls[0].evidence.some((m) => m.body === 'Just have 2 Euros'))
+  await send(a, 'find something in Vienna for 2 euro budget on Lee')
+  assert.equal(calls.length, 1)
+  await send(a, '@Rally ?')
+  assert.match(calls[1].request, /Vienna.*2 euro/)
+  assert.doesNotMatch(JSON.stringify(calls), /€13|secret/)
+})
+test('cited public search is separate from chats, files, marked personal requests and private limits', async (t) => {
+  const { a, b, room, db } = await fixture(t)
+  const log = []
+  const app = createWorkspace(
+    () => ({
+      close() {},
+      read() {
+        throw Error()
+      },
+    }),
+    db,
+    { RALLY_PUBLIC_WEB: '1', OPENAI_API_KEY: 'synthetic' },
+    async (url, options) => {
+      const data = JSON.parse(options.body)
+      log.push({ url, data })
+      if (url.endsWith('/responses'))
+        return Response.json({
+          status: 'completed',
+          output: [
+            { type: 'web_search_call', status: 'completed' },
+            {
+              type: 'message',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'Roll €1 [1]',
+                  annotations: [
+                    {
+                      type: 'url_citation',
+                      url: 'https://example.org/menu',
+                      title: 'Menu',
+                      start_index: 8,
+                      end_index: 11,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        })
+      return Response.json({ choices: [{ message: { content: 'Read the data.' } }] })
+    },
+  )
+  const say = (me, text, props = {}) =>
+    app.send(me, room, { text, nonce: randomUUID(), private: false, ...props })
+  await say(b, 'Dinner today?')
+  await say(a, 'CANARY')
+  await say(b, 'Just have 2 Euros')
+  await say(b, 'My max is €1. Keep this private.', { private: true })
+  await say(a, 'find something in vienna for 2 euro budget on Lee')
+  assert.equal(log.length, 0)
+  const answer = await say(a, '@Rally ?')
+  assert.equal(log.length, 1)
+  assert.equal(log[0].data.model, 'gpt-5.4')
+  assert.match(log[0].data.input, /vienna.*2 euro.*dinner/i)
+  assert.doesNotMatch(JSON.stringify(log[0]), /CANARY|Lee|€1|Ayda/)
+  assert.match(answer, /https:\/\/example.org\/menu/)
+  assert.equal(db.stream(a.id, room).at(-1).sources[0].title, 'Menu')
+  await say(a, '@Rally review my report', {
+    private: true,
+    files: [{ name: 'file.txt', data: Buffer.from('FILE_CANARY').toString('base64') }],
+  })
+  assert.match(JSON.stringify(log.at(-1)), /FILE_CANARY/)
+  await say(b, '@Rally summarize the conversation')
+  assert.doesNotMatch(JSON.stringify(log.at(-1)), /FILE_CANARY|file.txt/)
+  await say(a, '@Rally summarize this', {
+    files: [{ name: 'brief.pdf', data: Buffer.from('%PDF-1.6').toString('base64') }],
+  })
+  assert.equal(log.at(-1).data.messages.at(-1).content[1].type, 'file')
+  await say(a, '@Rally what does that say?', { replyTo: db.stream(a.id, room).at(-2).id })
+  assert.equal(log.at(-1).data.messages.at(-1).content[1].file.filename, 'document.pdf')
+})
+
+test('one continuous group supports sourced task batches, decisions, and private spoken updates', async (t) => {
+  const { a, b, room, app, send, calls, db } = await fixture(t)
+  const { commands } = await import('../service/commands.mjs')
+  const perform = commands(db, app)
+  await send(a, '@Rally create a checklist:\n- Test the release\n- Record the pitch\n- Test the release')
+  const state = app.state(b, room).room
+  assert.equal(state.tasks.length, 2)
+  assert.ok(state.tasks.every((task) => task.source.id === state.messages[0].id))
+  await send(b, '@Rally remember We ship on Friday')
+  const spoken = (text) =>
+    perform(a, 'send', { room, text, nonce: randomUUID(), private: true, spoken: true })
+  const reply = await spoken('Hey Rally, what are we shipping on Friday?')
+  assert.equal(reply.answer, 'Generated reply')
+  assert.ok(calls[0].evidence.some((m) => m.body.includes('ship on Friday')))
+  const before = app.state(b, room).room.messages
+  const draft = await spoken('Rally, post in the group chat: The demo is ready')
+  assert.equal(draft.preview.text, 'The demo is ready')
+  assert.deepEqual(app.state(b, room).room.messages, before)
+  await assert.rejects(perform(b, 'share', { room, id: draft.preview.id, yes: true }))
+  await perform(a, 'share', { room, id: draft.preview.id, yes: true })
+  assert.equal(app.state(b, room).room.messages.at(-1).text, 'The demo is ready')
+  await assert.rejects(
+    perform(a, 'send', { room, nonce: randomUUID(), text: 'ambient', private: false, spoken: true }),
+  )
+})
+test('public research spans travel and developer references without inheriting an unrelated meal', async () => {
+  const { researchQuery } = await import('../service/research.mjs')
+  const history = [{ text: 'Dinner today?' }, { text: 'I only have 2 euros' }]
+  for (const q of [
+    'Find trains from Berlin to Rome',
+    'Look up the latest release of Node.js',
+    'Find coworking in Seoul',
+    'Search the web for open source animation libraries',
+  ]) {
+    assert.equal(researchQuery(q, history, []), q)
+  }
 })
