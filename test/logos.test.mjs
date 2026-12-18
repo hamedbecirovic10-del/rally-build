@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readdir } from 'node:fs/promises'
 import sharp from 'sharp'
 import { createLogos } from '../service/logos.mjs'
-import { rasterizeLogo } from '../service/logo-raster.mjs'
+import { rasterizeCatalogLogo, rasterizeLogo } from '../service/logo-raster.mjs'
+import { catalogSlugs, downloadMark } from '../scripts/logos.mjs'
+import catalog from '../web/catalog.json' with { type: 'json' }
+import slugs from '../web/logo-slugs.json' with { type: 'json' }
 
 const vector = '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" fill="#3268bc"/></svg>'
 const svg = () => new Response(vector, { headers: { 'content-type': 'image/svg+xml; charset=utf-8' } })
@@ -216,8 +220,67 @@ async function verifyMargin(image, label) {
     }
   assert(pixels > 0, label + ' has no visible pixels')
 }
+test('every catalog entry has a local mark under its exact slug and the manifest is deterministic', async () => {
+  const files = (await readdir(new URL('../web/public/assets/logos/', import.meta.url))).filter((name) =>
+    name.endsWith('.png'),
+  )
+  assert.deepEqual(slugs, catalogSlugs(catalog))
+  assert.deepEqual(catalogSlugs([...catalog].reverse().concat(catalog)), slugs)
+  assert.deepEqual(files.sort(), slugs.map((slug) => slug + '.png').sort())
+})
+
+test('offline refresh accepts only bounded images from the public logo host', async () => {
+  let called = 0
+  const fake = async (url, options) => {
+    called++
+    assert.equal(url, 'https://logos.composio.dev/api/_1password')
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.method, 'GET')
+    assert.deepEqual(Object.keys(options.headers), ['accept'])
+    return svg()
+  }
+  for (const slug of ['../gmail', 'x?y', 'a/b', 'a.b', 'https://invalid.invalid', '', undefined])
+    await assert.rejects(downloadMark(slug, fake))
+  await verifyMargin(await downloadMark('_1password', fake), 'fixture')
+  assert.equal(called, 1)
+  for (const response of [
+    new Response(vector, { headers: { 'content-type': 'text/html' } }),
+    new Response(Buffer.alloc(1024 * 1024 + 1), { headers: { 'content-type': 'image/png' } }),
+    Response.redirect('https://invalid.invalid/'),
+  ])
+    await assert.rejects(downloadMark('gmail', async () => response))
+})
+
+test('catalog color rules and clips are reduced to local static geometry', async () => {
+  const source = `<svg viewBox="0 0 48 48"><style><![CDATA[.mark {fill:#3268bc;}]]></style>
+    <defs><path id="shape" d="M4 4H44V44H4Z"/></defs>
+    <clipPath id="crop"><use href="#shape"/></clipPath>
+    <rect class="mark" width="48" height="48" clip-path="url(#crop)"/>
+    <script>ignore()</script><image href="https://invalid.invalid"/>
+    <use href="https://invalid.invalid/external.svg"/><style>@import "external.css";</style>
+    </svg>`
+  const expected = await rasterizeLogo(Buffer.from(vector))
+  assert.deepEqual(await rasterizeCatalogLogo(Buffer.from(source), 'fixture'), expected)
+  await assert.rejects(rasterizeLogo(Buffer.from(source)))
+  await assert.rejects(
+    rasterizeCatalogLogo(Buffer.from('<svg viewBox="0 0 1 1"><use id="x" href="#x"/></svg>'), 'fixture'),
+  )
+  await assert.rejects(rasterizeCatalogLogo(Buffer.alloc(1024 * 1024 + 1), 'fixture'))
+})
+
+test('catalog JPEG envelopes decode only genuine pixels, with the same transparent margin', async () => {
+  const jpeg = await sharp({ create: { width: 24, height: 40, channels: 3, background: '#5019ef' } })
+    .jpeg()
+    .toBuffer()
+  const wrap = (bytes) =>
+    Buffer.from('<svg><image xlink:href="data:image/jpeg;base64,' + bytes.toString('base64') + '"/></svg>')
+  await verifyMargin(await rasterizeCatalogLogo(wrap(jpeg), 'fixture'), 'jpeg')
+  await assert.rejects(rasterizeLogo(wrap(jpeg)))
+  await assert.rejects(rasterizeCatalogLogo(wrap(Buffer.from(vector)), 'fixture'))
+})
+
 test('all bundled logos have transparent padding on every edge', async () => {
-  const { default: slugs } = await import('../web/logo-slugs.json', { with: { type: 'json' } })
   for (const slug of slugs)
     await verifyMargin(new URL('../web/public/assets/logos/' + slug + '.png', import.meta.url).pathname, slug)
 })

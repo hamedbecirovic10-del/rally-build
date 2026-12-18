@@ -1,5 +1,6 @@
 // Run `node scripts/catalog.mjs` to refresh the discovery-only offline snapshot.
 // Public documentation only. An entry does not imply a connection is available.
+import { createApps } from '../service/apps.mjs'
 import { writeFile } from 'node:fs/promises'
 
 const docs = 'https://docs.composio.dev'
@@ -57,7 +58,47 @@ async function source(path) {
   return result.text()
 }
 
-if (import.meta.main) {
+// The project directory can include apps not in the public sitemap. Keep only
+// names, slugs, public categories and the sign-in requirement. Never cache auth data.
+export function snapshot(items) {
+  const names = new Map()
+  for (const app of items) {
+    const { slug, categories, noAuth } = app
+    if (!/^[a-z0-9_][a-z0-9_-]{0,99}$/.test(slug) || excluded.has(slug)) continue
+    const proposed = labels.get(slug) || app.name.trim()
+    const name =
+      proposed && proposed.length <= 60 && !/https?:|: |[<>\n\r]/i.test(proposed)
+        ? proposed
+        : slug.replaceAll('_', ' ').trim().slice(0, 60)
+    names.set(slug, {
+      slug,
+      name,
+      ...(categories?.length && { categories }),
+      ...(noAuth && { noAuth: true }),
+    })
+  }
+  return [...names.values()].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.slug.localeCompare(b.slug, 'en'),
+  )
+}
+
+if (import.meta.main && process.argv.includes('--project')) {
+  if (!process.env.COMPOSIO_API_KEY) throw Error('Project key required for the project catalog.')
+  const apps = createApps({ guard() {} })
+  const result = await apps.manage('catalog-refresh', { action: 'catalog' })
+  const items = snapshot(result.items)
+  if (items.length < 1500 || items.length !== result.items.length)
+    throw Error('Incomplete directory. Previous snapshot preserved.')
+  await writeFile(new URL('../web/catalog.json', import.meta.url), JSON.stringify(items) + '\n')
+  console.log(
+    'Saved ' +
+      items.length +
+      ' project toolkit listings, ' +
+      items.filter((a) => a.noAuth).length +
+      ' without sign-in.',
+  )
+} else if (import.meta.main) {
   const [index, catalog, sitemap] = await Promise.all(
     ['/llms-index.txt', '/toolkits.md', '/sitemap.xml'].map(source),
   )

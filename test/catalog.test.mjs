@@ -8,7 +8,9 @@ test('offline discovery keeps unique public names and slugs and no connection me
   assert.ok(catalog.length > 1500)
   const names = new Map()
   for (const app of catalog) {
-    assert.deepEqual(Object.keys(app), ['slug', 'name'])
+    assert(Object.keys(app).every((k) => ['slug', 'name', 'categories', 'noAuth'].includes(k)))
+    if (app.categories) assert(app.categories.every((c) => typeof c === 'string' && c.length <= 64))
+    if (app.noAuth !== undefined) assert.equal(app.noAuth, true)
     assert.match(app.slug, /^[a-z0-9_][a-z0-9_-]*$/)
     assert.ok(app.name.trim().length && app.name.length <= 60)
     assert.doesNotMatch(app.name, /https?:|: |[<>\n\r]/i)
@@ -31,7 +33,7 @@ test('offline discovery keeps unique public names and slugs and no connection me
     _1password: '1Password',
   }))
     assert.equal(names.get(slug), name)
-  assert.ok(gzipSync(JSON.stringify(catalog)).length < 50000)
+  assert.ok(gzipSync(JSON.stringify(catalog)).length < 90000)
 })
 
 test('generator accepts only matching toolkit links, slug columns and public sitemap paths', () => {
