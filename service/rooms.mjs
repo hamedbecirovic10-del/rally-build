@@ -109,27 +109,37 @@ export function workspace(db,env=process.env,provider=fetch){
     const rev=guard(user,room).revision
     const party=db.members(room).map(({id,calendar})=>({id,calendar,limits:db.prefs(id,room,'limits')}))
     const [menu,hints]=await Promise.all([
-      meeting?{verified:true,offers:[{price:0,duration:meeting,slots:Array.from({length:Math.floor((720-meeting)/15)+1},(_,i)=>clock(540+i*15))}]}:browser.inspect(user,room,url),
+      meeting?{verified:true,meeting:true,offers:[{title:meeting.title,price:0,duration:meeting.length,slots:Array.from({length:Math.floor((720-meeting.length)/15)+1},(_,i)=>clock(540+i*15))}]}:browser.inspect(user,room,url),
       meeting?{value:[],model:'Local'}:ai.facts(rows)
     ])
     const constraints=shared(rows,hints.value)
     const result=await choose(menu,constraints,party,(person,slots)=>apps.free(person,room,slots))
-    if(rev!==guard(user,room).revision)return answer(user,room,false,'New information arrived. Please tag me again to update the plan. Not booked.')
+    const outcome=meeting?'No invite sent.':'Not booked.'
+    const stale=()=>rev!==guard(user,room).revision
+    const retry=()=>answer(user,room,false,'New information arrived. Please tag me again to update the plan. '+outcome)
+    if(stale())return retry()
+    if(result.winner)await menu.showChoice?.(result.winner.offer)
+    if(stale())return retry()
+    const previous=db.proposal(user,room)
+    const sameTopic=meeting?previous?.kind==='meeting'&&previous.title===meeting.title:previous?.kind!=='meeting'
+    const plan=proposal(result,menu,constraints,link,sameTopic?previous:undefined,Math.max(menu.sample?2:1,party.length))
+    plan.kind=meeting?'meeting':'meal'
+    plan.zone=Intl.DateTimeFormat().resolvedOptions().timeZone
     if(meeting){
-      const w=result.winner
-      const summary=w?'Suggested opening on '+result.date+' · '+w.slot+'–'+clock(w.start+meeting):'No shared opening between 09:00 and 21:00. '+result.issue
-      return answer(user,room,false,summary+'\n'+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Based on stated limits and connected calendars. Other calendars are unverified. No invite sent.')
+      delete plan.price
+      delete plan.budget
+      plan.evidence='Checked 15-minute starts from 09:00 to 21:00 against stated limits and connected calendars. Other calendars are unverified.'
+    }else{
+      if(menu.sample)plan.title='Ember · '+plan.title
+      plan.evidence=(menu.sample?'Read in isolated Chrome · ':'Static public menu · ')+plan.evidence
     }
-    const plan=proposal(result,menu,constraints,link,db.proposal(user,room),Math.max(menu.sample?2:1,party.length))
-    if(menu.sample)plan.title='Ember · '+plan.title
-    plan.evidence=(menu.sample?'Read in isolated Chrome · ':'Static public menu · ')+plan.evidence
-    const summary=plan.start?plan.title+' · '+plan.start+'–'+plan.end+' · €'+plan.price+' each. '+plan.reason:plan.reason
+    const summary=plan.start?plan.title+' · '+plan.start+'–'+plan.end+(meeting?' · '+plan.zone:' · €'+plan.price+' each')+'. '+plan.reason:plan.reason
     const sources=plan.sources.filter(p=>p.url).slice(-5).map(p=>p.platform+' · '+p.url)
     db.transaction(()=>{
       db.run('INSERT INTO proposals VALUES(?,?,?,?)',plan.id,room,rev,JSON.stringify(plan))
-      answer(user,room,false,summary+' Not booked.',{model:hints.model,planId:plan.id})
+      answer(user,room,false,summary+' '+outcome,{model:hints.model,planId:plan.id})
     })
-    return [summary,plan.date+' · '+plan.party+' people · '+plan.duration+' min',plan.sample?'Sample menu and seatings.':'',plan.evidence,...sources,'Not booked.'].filter(Boolean).join('\n')
+    return [summary,plan.date+' · '+plan.zone+' · '+plan.party+' people · '+plan.duration+' min',plan.sample?'Sample menu and seatings.':'',plan.evidence,...sources,outcome].filter(Boolean).join('\n')
   }
 
   async function respond(person,room,post,priv=false,external=false){
@@ -155,11 +165,16 @@ export function workspace(db,env=process.env,provider=fetch){
       const n=await apps.count(person,room,mail?'gmail':'github').catch(()=>null)
       return reply(n==null?'Check the connection in My apps.':(mail?'Unread inbox messages · ':'Open issues you authored · ')+n,{control:true})
     }
-    const duration=/^find (\d{1,3}) min(?:ute)?s? tomorrow(?: for .+)?[.?!]?$/i.exec(request)
+    const duration=/^find (\d{1,3}) min(?:ute)?s? tomorrow(?: for (?:(?:a|an|the) )?(.{1,100}?))?[.?!]?$/i.exec(request)
     if(!priv&&duration){
       const length=Number(duration[1])
       if(length<15||length>180)return reply('Choose a length from 15 to 180 minutes.')
-      return schedule(person,room,relevant,null,null,length)
+      const label=duration[2]||'Group meeting'
+      return schedule(person,room,relevant,post,null,{length,title:label[0].toUpperCase()+label.slice(1)})
+    }
+    if(!priv&&/^replan[.!?]?$/i.test(request)){
+      const current=db.proposal(person,room)
+      if(current?.kind==='meeting')return schedule(person,room,relevant,current.sources[0],null,{length:current.duration,title:current.title})
     }
     const direct=messageLink(request)
     const link=direct?post:relevant.findLast(m=>messageLink(m.text)===MENU_URL)

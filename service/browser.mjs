@@ -55,6 +55,7 @@ async function sample(page, publish) {
   const text = await page.locator('main').innerText()
   if (!publish) return {title, text}
   const offers = []
+  const proofs = new Map()
   for (const article of await page.locator('article').all()) {
     await article.focus()
     const label = await article.locator('h2').innerText()
@@ -62,11 +63,21 @@ async function sample(page, publish) {
     const duration = parseInt(await article.locator('small').innerText(), 10)
     const slots = await article.locator('time').allInnerTexts()
     const evidence = (await article.innerText()).replace(/\s+/g, ' ').trim()
-    offers.push({title: label, price, duration, slots, evidence})
+    const offer = Object.freeze({title: label, price, duration, slots: Object.freeze(slots), evidence})
+    offers.push(offer)
     const frame = await page.screenshot({type: 'jpeg', quality: 82, animations: 'disabled'})
-    await publish('Read ' + label.toLowerCase(), '€' + price + ' per guest · ' + slots.length + ' sample times', 'data:image/jpeg;base64,' + frame.toString('base64'))
+    const image = 'data:image/jpeg;base64,' + frame.toString('base64')
+    proofs.set(offer, image)
+    await publish('Read ' + label.toLowerCase(), '€' + price + ' per guest · ' + slots.length + ' sample times', image)
   }
-  return {title, text, offers, sample: true, verified: true}
+  // Only original offers captured by this inspection can select a frame.
+  async function showChoice(offer) {
+    const image = proofs.get(offer)
+    if (!image) return false
+    await publish('Selected ' + offer.title.toLowerCase(), '€' + offer.price + ' per guest · Sample menu', image)
+    return true
+  }
+  return {title, text, offers, sample: true, verified: true, showChoice}
 }
 
 export function createBrowser({guard, activity, env = process.env}) {
@@ -125,9 +136,11 @@ export function createBrowser({guard, activity, env = process.env}) {
 
   return {
     async inspect(user, room, url) {
-      const {title, verified, sample, offers} = await visit(user, room, url, true)
+      const {title, verified, sample, offers, showChoice} = await visit(user, room, url, true)
       guard(user, room)
-      return {title, verified, sample, offers}
+      const menu = {title, verified, sample, offers}
+      if (sample) Object.defineProperty(menu, 'showChoice', {value: showChoice})
+      return menu
     },
     async read(user, room, url) {
       const {title, text} = await visit(user, room, url, false)

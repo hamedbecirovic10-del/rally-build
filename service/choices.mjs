@@ -109,7 +109,8 @@ export async function choose({offers,verified,sample},publicFacts,people,readFre
     else if(failed)c.issue='Calendar availability could not be confirmed.'
     else if(f.blocks.some(overlap)||!privateFit||calendars.some(a=>!a[i]))c.issue='That option does not work for the whole group.'
   }
-  const winner=candidates.find(c=>!c.issue)
+  // Prefer the earliest valid time. Use the menu's order to break ties.
+  const winner=candidates.filter(c=>!c.issue).sort((a,b)=>a.start-b.start)[0]
   const issue=f.from+offers[0].duration>f.until?'A '+offers[0].duration+'-minute session starting at '+clock(f.from)+' would miss the '+clock(f.until)+' deadline.':
     failed?'Availability could not be confirmed.':candidates.every(c=>c.issue===candidates[0].issue)?candidates[0].issue:'No option fits the whole group.'
   return {winner,issue,date,candidates,sample}
@@ -120,11 +121,12 @@ export function proposal(out,menu,facts,link,previous,party) {
   const offer=winner?.offer||menu.offers[0]
   const before=previous?.start
   const obsolete=before && before!==winner?.slot
-  const prior=candidates.find(c=>c.slot===before && c.offer.price===previous?.price)
-  const reason=winner?'Earliest suitable time for this menu.':'No valid slot. '+issue
+  const prior=candidates.find(c=>c.slot===before && c.offer.price===(previous?.price??0))
+  const reason=winner?(menu.meeting?'First opening that fits the group.':'Earliest suitable time for this menu.'):'No valid slot. '+issue
+  const changed=prior?.issue?before+' no longer fits. '+prior.issue:'The earliest opening has changed.'
   return {id:uid(),title:offer.title||menu.title,date,sample,party,verified:menu.verified,evidence:offer.evidence,price:offer.price,duration:offer.duration,
     ...(winner&&{start:winner.slot,end:clock(winner.start+offer.duration)}),
-    ...(obsolete&&{previous:before}),reason:obsolete&&winner?before+' · '+(prior?.issue||'A different time now fits.')+' '+reason:reason,
+    ...(obsolete&&{previous:before}),reason:obsolete&&winner?changed:reason,
     budget:Number.isFinite(facts.cost)?facts.cost:undefined,leave:facts.until<1440?clock(facts.until):undefined,
     sources:[...new Set([link,...facts.sources])]}
 }

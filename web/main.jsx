@@ -117,18 +117,18 @@ function Source({msg, jump}) {
   return <button className="source" onClick={()=>jump(msg)}><span><b>{msg.author}</b> {msg.text}</span><ChevronRight/></button>
 }
 function Plan({plan, act, jump, busy}) {
-  const p = plan, pending = p.status==='pending'
+  const p = plan, pending = p.status==='pending', meeting=p.kind==='meeting'
   const [show,setShow] = useState(false)
-  const items = [p.date,p.start && p.start+(p.end?' – '+p.end:''),p.duration && p.duration+' min',p.party && p.party+' people'].filter(Boolean)
+  const items = [p.date,p.start && p.start+(p.end?' – '+p.end:''),p.zone,p.duration && p.duration+' min',p.party && p.party+(p.party===1?' person':' people')].filter(Boolean)
   return <article className="plan" id="proposal">
     <div className="row spread"><span className={'badge '+p.status}>{pending?'Awaiting approval':p.status==='stale'?'Outdated':p.status}</span>
-      <small>{p.sample?'Sample plan · ':''}Not booked.</small></div>
+      <small>{p.sample?'Sample plan · ':''}{meeting?'No invite sent.':'Not booked.'}</small></div>
     <h2>{p.title || 'Group proposal'}</h2>
     <div className="metadata">{items.map((item,i)=><span key={i}>{item}</span>)}{p.price!=null&&<strong>€{p.price} / person</strong>}</div>
-    <div className="verification"><Globe/>{p.verified?(p.sample?'Verified by Chrome':'Verified from public HTML'):'Unable to verify the page'}</div>
+    <div className="verification">{meeting?<><CalendarDays/>Based on stated limits and connected calendars</>:<><Globe/>{p.verified?(p.sample?'Verified by Chrome':'Verified from public HTML'):'Unable to verify the page'}</>}</div>
     {(p.budget!=null||p.leave)&&<div className="metadata">{p.budget!=null&&<span>Group budget €{p.budget}</span>}{p.leave&&<span>Leave by {p.leave}</span>}</div>}
     {p.reason&&<p><Rich text={p.reason}/></p>}
-    {p.previous && typeof p.previous === 'string' && <p className="muted">Previous start time {p.previous}</p>}
+    {p.previous && !p.reason?.includes(p.previous) && <p className="muted">Previous start time {p.previous}</p>}
     {(p.evidence || p.sources?.length>0) && <>
       <button className="disclose" aria-expanded={show} onClick={()=>setShow(!show)}><BookOpen/>Evidence &amp; sources{show?<ChevronDown/>:<ChevronRight/>}</button>
       {show&&<div className="details">{p.evidence&&<p><Rich text={p.evidence}/></p>}{p.sources?.map(msg=><Source key={msg.id} msg={msg} jump={jump}/>)}</div>}
@@ -168,7 +168,7 @@ function Chat({room:r, data, act, busy, pending, open, direct, setDirect, jump})
     if(result)retry.current=null
     if(result){setText(t=>t===text?'':t); composer.current?.focus()}
   }
-  const starter = direct ? ['My max is €16. Keep this private.',"I'm unavailable before 18:30.",'Tell everyone I can make 7'] : ['@Rally plan dinner','@Rally add task ', '@Rally remember ']
+  const starter = direct ? ['My max is €16. Keep this private.',"I'm unavailable before 18:30.",'Tell everyone I can make 7'] : ['@Rally plan dinner','@Rally add task ', '@Rally remember ', '@Rally find 30 minutes tomorrow']
   return <div className={'conversation'+(direct?' direct':'')}>
     {direct && <div className="notice"><LockKeyhole/>Only you and Rally can see this chat. Review any message before sharing it.</div>}
     {!direct && p && above && <button className="jump-plan" onClick={bottom}><CalendarDays/>{p.title} · View plan<ChevronRight/></button>}

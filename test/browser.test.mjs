@@ -13,9 +13,10 @@ const chrome = process.env.RALLY_CHROME_PATH || [
 
 test('Chrome reads the sample in a clean context. Only inspect emits frames', {skip: !chrome && 'Install Chrome or set RALLY_CHROME_PATH'}, async t => {
   const events = []
+  let member = true
   const browser = createBrowser({
     env: {RALLY_CHROME_PATH: chrome},
-    guard(user, room) { if (user !== room) throw new Error('Membership required') },
+    guard(user, room) { if (!member || user !== room) throw new Error('Membership required') },
     activity: (room, event) => events.push({room, ...event}),
   })
   t.after(() => browser.close())
@@ -34,7 +35,25 @@ test('Chrome reads the sample in a clean context. Only inspect emits frames', {s
   assert.ok(events.every(e => e.room === 'A' && e.at && e.title))
   assert.ok(events.slice(1).every(e => e.image.startsWith('data:image/jpeg;base64,/9j/')))
   assert.notEqual(events[1].image, events[2].image)
+  assert.equal(privateData.showChoice, undefined)
+  assert.equal(structuredClone(detail).showChoice, undefined)
+  assert.doesNotMatch(JSON.stringify(detail), /data:image|showChoice/)
+  assert.equal(await detail.showChoice({...detail.offers[0]}), false)
+  assert.throws(() => { detail.offers[0].price = 7 }, TypeError)
+  assert.equal(events.length, 3)
+  for (const [index, offer] of detail.offers.entries()) {
+    assert.equal(await detail.showChoice(offer), true)
+    const latest = events.at(-1)
+    assert.equal(latest.room, 'A')
+    assert.equal(latest.title, 'Selected ' + offer.title.toLowerCase())
+    assert.equal(latest.detail, '€' + offer.price + ' per guest · Sample menu')
+    assert.equal(latest.image, events[index + 1].image)
+  }
+  member = false
+  await assert.rejects(detail.showChoice(detail.offers[0]), /Membership/)
+  assert.equal(events.length, 5)
   await browser.close()
+  await assert.rejects(detail.showChoice(detail.offers[0]), /closed/)
   await assert.rejects(browser.inspect('A','A',MENU_URL), /closed/)
 })
 
