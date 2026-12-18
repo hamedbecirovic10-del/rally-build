@@ -67,6 +67,13 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, verifier BLOB);
       CREATE TABLE IF NOT EXISTS tickets(proof TEXT PRIMARY KEY, person TEXT, until INTEGER);
       CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, creator TEXT, agent TEXT UNIQUE, revision INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS app_preferences(person TEXT, fingerprint TEXT, toolkit TEXT, preferred INTEGER, data TEXT, PRIMARY KEY(person,fingerprint));
+      CREATE UNIQUE INDEX IF NOT EXISTS preferred_account ON app_preferences(person,toolkit) WHERE preferred=1;
+      CREATE TABLE IF NOT EXISTS app_actions(id TEXT PRIMARY KEY, room TEXT, person TEXT, fingerprint TEXT, revision TEXT,
+        status TEXT, created INTEGER, expires INTEGER, data TEXT, onceKey TEXT UNIQUE);
+      CREATE TABLE IF NOT EXISTS calendar_saves(target TEXT PRIMARY KEY, action TEXT UNIQUE);
+      CREATE INDEX IF NOT EXISTS personal_actions ON app_actions(person,room,created DESC);
+      UPDATE app_actions SET status='uncertain' WHERE status='sending';
       CREATE TABLE IF NOT EXISTS calendar_links(person TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS roster(room TEXT, person TEXT, limits TEXT, share TEXT, PRIMARY KEY(room,person));
       CREATE TABLE IF NOT EXISTS passes(digest TEXT PRIMARY KEY, kind TEXT, room TEXT, issuedBy TEXT, expiry INTEGER);
