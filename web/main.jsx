@@ -1014,7 +1014,11 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
           </header>
           {!r.channels.length && (
             <small>
-              {r.admin ? 'Connect Telegram, Discord, WhatsApp or iMessage via Linq.' : 'No chats paired.'}
+              {r.admin
+                ? r.whatsapp?.configured
+                  ? 'Connect Telegram, Discord, WhatsApp or iMessage via Linq.'
+                  : 'Connect Telegram, Discord or iMessage via Linq.'
+                : 'No chats paired.'}
             </small>
           )}
           {r.channels.map((c) => (
@@ -1228,7 +1232,7 @@ function DialogContent(props) {
                 <select disabled={busy} value={platform} onChange={(e) => setPlatform(e.target.value)}>
                   <option value="telegram">Telegram</option>
                   <option value="discord">Discord</option>
-                  <option value="whatsapp">WhatsApp</option>
+                  {r.whatsapp?.configured && <option value="whatsapp">WhatsApp</option>}
                   <option value="linq">iMessage via Linq</option>
                 </select>
               </label>
