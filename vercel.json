@@ -39,7 +39,7 @@
   ],
   "rewrites": [
     {
-      "source": "/api/:path(state|history|signup|profile|login|logout|create|join|apps|photo|media|voice|call|logo|action|computer|terminal|invite|pair|unpair|task|consensus|sample|vote|share|send)",
+      "source": "/api/:path(state|history|signup|profile|login|logout|create|join|apps|photo|media|voice|call|logo|action|computer|terminal|invite|pair|unpair|task|meetups|consensus|sample|vote|share|send)",
       "destination": "https://rally-build.winter-tree-d3ea.workers.dev/api/:path"
     },
     {

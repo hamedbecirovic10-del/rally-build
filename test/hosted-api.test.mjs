@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import jpeg from 'jpeg-js'
@@ -99,6 +99,16 @@ function fixture(t, computer = async () => frame) {
   }
   return { db, request, json, signup, group, calls, env }
 }
+
+test('the public frontend forwards Meetups without forwarding local diagnostics', () => {
+  const routes = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url))).rewrites
+  const api = routes.find((r) => r.destination.endsWith('/api/:path'))
+  const allowed = new RegExp('^' + api.source.replace(':path', '') + '$')
+  for (const route of ['state', 'task', 'meetups', 'consensus', 'send', 'vote'])
+    assert.ok(allowed.test('/api/' + route), route)
+  for (const route of ['preview', 'memory', 'meetupDemo', 'memoryDemo'])
+    assert.ok(!allowed.test('/api/' + route), route)
+})
 
 test('hosted overview and meetups revalidate membership, skip preview routes and reset on signup', async (t) => {
   const { group, request, signup, env } = fixture(t)

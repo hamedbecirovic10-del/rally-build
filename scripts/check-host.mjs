@@ -42,6 +42,7 @@ for (const [action, status] of [
   ['profile', 401],
   ['history', 401],
   ['consensus', 401],
+  ['meetups', 401],
   ['computer', 401],
   ['terminal', 401],
   ['private-terminal', 403],
