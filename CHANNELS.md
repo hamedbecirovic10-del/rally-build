@@ -11,7 +11,7 @@ Rally ignores direct messages, bot posts identified by the provider, unpaired ch
 3. For webhook mode, configure a strong random `TELEGRAM_WEBHOOK_SECRET`. Register the public HTTPS path `/hooks/telegram` with [setWebhook](https://core.telegram.org/bots/api#setwebhook), setting `secret_token` to that same value, `allowed_updates` to `["message"]` and preferably `max_connections` to 1 to preserve order. Rally checks the secret header on every POST. Setting the secret disables polling.
 4. A non-anonymous group creator or administrator posts `/pair CODE` or `/pair@YourBotUsername CODE`. Address Rally with Telegram's actual bot mention, including in photo captions. Forwarded mentions stay silent. Replies go to the original chat and topic.
 
-The [Bot API update stream](https://core.telegram.org/bots/api#getting-updates) supplies incoming messages and a limited queue of unconfirmed updates. Rally cannot enumerate earlier group messages. It preserves Telegram links where available, including private supergroup message links which require membership. Basic groups may lack permalinks. All topics of a paired group share one room.
+The [Bot API update stream](https://core.telegram.org/bots/api#getting-updates) supplies incoming messages and a limited queue of unconfirmed updates. Rally cannot enumerate earlier group messages. It skips posts marked as protected content. It preserves Telegram links where available, including private supergroup message links which require membership. Basic groups may lack permalinks. All topics of a paired group share one room.
 
 ## Discord
 

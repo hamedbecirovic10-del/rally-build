@@ -1,0 +1,89 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
+import { existsSync } from 'node:fs'
+import { createBrowser, MENU_URL } from '../service/browser.mjs'
+import { readPublic } from '../service/browser-web.mjs'
+
+const chrome = process.env.RALLY_CHROME_PATH || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/opt/google/chrome/chrome',
+  '/usr/bin/google-chrome',
+].find(path => existsSync(path))
+
+test('Chrome reads the sample in a clean context. Only inspect emits frames', {skip: !chrome && 'Install Chrome or set RALLY_CHROME_PATH'}, async t => {
+  const events = []
+  const browser = createBrowser({
+    env: {RALLY_CHROME_PATH: chrome},
+    guard(user, room) { if (user !== room) throw new Error('Membership required') },
+    activity: (room, event) => events.push({room, ...event}),
+  })
+  t.after(() => browser.close())
+  await assert.rejects(browser.inspect('A', 'B', MENU_URL), /Membership/)
+  const [detail, privateData] = await Promise.all([browser.inspect('A','A', MENU_URL), browser.read('B','B', MENU_URL)])
+  assert.equal(detail.verified, true)
+  assert.equal(detail.sample, true)
+  assert.deepEqual(detail.offers.map(offer => offer.title), ['Set menu', 'Early menu'])
+  assert.deepEqual(detail.offers.map(({price, duration, slots}) => ({price, duration, slots})), [
+    {price: 18, duration: 60, slots: ['18:00','18:30','19:00','19:30','20:00']},
+    {price: 15, duration: 60, slots: ['18:00','18:30']},
+  ])
+  assert.match(detail.offers[1].evidence, /€15/)
+  assert.match(privateData.text, /No reservations/i)
+  assert.equal(events.length, 3)
+  assert.ok(events.every(e => e.room === 'A' && e.at && e.title))
+  assert.ok(events.slice(1).every(e => e.image.startsWith('data:image/jpeg;base64,/9j/')))
+  assert.notEqual(events[1].image, events[2].image)
+  await browser.close()
+  await assert.rejects(browser.inspect('A','A',MENU_URL), /closed/)
+})
+
+test('live mode needs both switches and silent reads never publish', async () => {
+  for (const env of [{}, {RALLY_LIVE_WEB: '1'}, {RALLY_DEMO: '0'}]) {
+    const browser = createBrowser({guard: () => {}, activity: assert.fail, env})
+    await assert.rejects(browser.read('u','g', MENU_URL + '?fake'), /sample/)
+    await assert.rejects(browser.inspect('u','g','https://public.com/'), /sample/)
+  }
+})
+
+test('URLs cannot reach local targets, mixed answers or nonstandard protocols', async () => {
+  let downloaded = false
+  const get = () => { downloaded = true }
+  for (const value of ['file:///private', 'http://example.org','https://0x7f000001','https://[::1]',
+    'https://localhost','https://db.internal', 'https://a.com:4000', 'https://root@example.org']) {
+    await assert.rejects(readPublic(value, () => {}, async () => ['8.8.8.8'], get))
+  }
+  for (const ip of ['127.0.0.1','10.1.1.1','172.16.0.1','192.168.10.11','100.100.100.200','168.63.129.16','169.254.169.254','198.18.0.1','::ffff:127.0.0.1','224.0.0.1']) {
+    await assert.rejects(readPublic('https://example.org', () => {}, async () => ['8.8.8.8', ip], get))
+  }
+  assert.equal(downloaded, false)
+})
+
+function fixture(html, statusCode = 200) {
+  return readPublic('https://test.rally.org/x?q=1', () => {}, async () => ['8.8.8.8'], async options => {
+    assert.equal(options.hostname, '8.8.8.8')
+    assert.equal(options.servername,'test.rally.org')
+    assert.equal(options.headers.host, 'test.rally.org')
+    assert.equal(options.path, '/x?q=1')
+    return Object.assign(Readable.from([Buffer.from(html)]), {
+      statusCode, headers: {'content-type': 'text/html;charset=UTF-8'},
+    })
+  })
+}
+
+test('external cards require explicit prices, durations and available times in one card', async () => {
+  const card = '<article><h2>Spring menu</h2><p>€21 per person</p><p>60 min</p><p>Available times: 18:00, 18:30</p></article>'
+  const result = await fixture('<title>Title</title><script>leak</script><div hidden>private</div>' + card)
+  assert.doesNotMatch(result.text, /leak|private/)
+  assert.equal(result.title,'Title')
+  assert.deepEqual(result.offers, [{
+    title:'Spring menu', price:21, duration:60, slots:['18:00','18:30'],
+    evidence:'€21 per person 60 min Available times: 18:00, 18:30',
+  }])
+  for (const html of [card.replace('Available times','Opening hours'),card.replace('18:30','26:00'),
+    card.replace('€21','From €21'),card.replace('60 min',''),card.replace('article>', 'article hidden>')]) {
+    assert.deepEqual((await fixture('<p>Menu</p>' + html)).offers, [])
+  }
+  await assert.rejects(fixture(card, 302))
+  await assert.rejects(fixture('x'.repeat(530000)))
+})
