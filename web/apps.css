@@ -1,0 +1,562 @@
+dialog[aria-label='Connected apps'] {
+  width: min(820px, calc(100% - 32px));
+  max-height: 91dvh;
+  overflow: hidden;
+}
+
+dialog[aria-label='Connected apps'] > section {
+  display: flex;
+  flex-direction: column;
+  height: min(742px, calc(91dvh - 2px));
+  padding-bottom: 0;
+  overflow: auto;
+}
+
+dialog[aria-label='Connected apps'] header {
+  margin-bottom: 9px;
+}
+
+dialog[aria-label='Connected apps'] h2 {
+  font-size: 21px;
+}
+
+.apps-shell {
+  min-height: 235px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.apps-top,
+.apps-tabs,
+.apps-search,
+.apps-feature,
+.apps-message,
+.apps-access label,
+.apps-private,
+.apps-needs,
+.apps-confirm > div,
+.toolkit-card,
+.toolkit-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.apps-top {
+  justify-content: space-between;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  gap: 0;
+}
+
+.apps-tabs {
+  gap: 25px;
+}
+
+.apps-tabs button {
+  position: relative;
+  min-height: 43px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.apps-tabs button[aria-selected='true'],
+.apps-tabs button:hover {
+  color: var(--ink);
+}
+
+.apps-tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  background: var(--orange);
+  border-radius: 2px;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+}
+
+.apps-tabs span,
+.apps-linked {
+  color: var(--good);
+  background: var(--positive);
+  padding: 4px 8px;
+  border-radius: 20px;
+  font-size: 11.5px;
+  font-weight: 570;
+}
+
+.apps-search {
+  flex-shrink: 0;
+  padding-inline: 13px 6px;
+  height: 43px;
+  gap: 9px;
+  border-radius: 12px;
+  border: 1px solid var(--field-border);
+  background: var(--field);
+  color: var(--muted);
+  margin-top: 16px;
+}
+
+.apps-search:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.apps-search input,
+.apps-search input:focus {
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  flex: 1;
+}
+
+.apps-message {
+  border-radius: 11px;
+  background: var(--positive);
+  color: var(--good);
+  margin-top: 12px;
+  padding: 10px 13px;
+  font-size: 12.5px;
+  gap: 9px;
+}
+
+.apps-preview {
+  background: var(--notice);
+  color: var(--notice-ink);
+  align-items: flex-start;
+}
+
+.apps-preview svg {
+  margin-top: 1px;
+}
+
+.apps-preview b {
+  margin-right: 7px;
+}
+
+.apps-preview small {
+  display: inline;
+  color: inherit;
+}
+
+.apps-preview code {
+  font-size: 0.94em;
+  font-weight: 560;
+}
+
+.apps-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 124px;
+  flex: 1;
+  margin: 0 -12px;
+  padding: 1px 12px 24px;
+  scrollbar-color: var(--field-border) transparent;
+  scrollbar-width: thin;
+}
+
+.apps-scroll h3 {
+  margin: 20px 0 12px;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+
+.apps-scroll h3 span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 440;
+  font-variant-numeric: tabular-nums;
+}
+
+.apps-total {
+  margin-left: auto;
+}
+
+.apps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.toolkit-card,
+.apps-account,
+.apps-permission {
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--card);
+  box-shadow: 0 1px 2px #00000005;
+}
+
+.toolkit-card {
+  gap: 8px;
+  padding: 0 13px 0 0;
+  transition:
+    background 0.16s,
+    border-color 0.16s;
+}
+
+.toolkit-card:hover,
+.toolkit-card:focus-within {
+  background: var(--field);
+  border-color: var(--field-border);
+}
+
+.toolkit-open {
+  flex: 1;
+  padding: 14px 0 14px 14px;
+  border-radius: 12px;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.toolkit-open > svg.lucide {
+  margin-left: auto;
+  width: 15px;
+  color: var(--quiet);
+}
+
+.toolkit-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-weight: 660;
+  font-size: 18px;
+  color: var(--app-ink);
+  background: color-mix(in srgb, var(--app-ink) 11%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-ink) 8%, transparent);
+}
+
+.toolkit-icon svg.lucide {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2;
+}
+
+.tone-red {
+  --app-ink: #fb8e7c;
+}
+.tone-blue {
+  --app-ink: #83b9ff;
+}
+.tone-green {
+  --app-ink: #58d7a3;
+}
+.tone-violet {
+  --app-ink: #afa3ff;
+}
+.tone-ochre {
+  --app-ink: #f0bf6a;
+}
+.tone-plum {
+  --app-ink: #ea8ed3;
+}
+.tone-ink {
+  --app-ink: var(--ink);
+}
+[data-theme='light'] .tone-red {
+  --app-ink: #cf4233;
+}
+[data-theme='light'] .tone-blue {
+  --app-ink: #206adf;
+}
+[data-theme='light'] .tone-green {
+  --app-ink: #0a8859;
+}
+[data-theme='light'] .tone-violet {
+  --app-ink: #6459db;
+}
+[data-theme='light'] .tone-ochre {
+  --app-ink: #a56a11;
+}
+[data-theme='light'] .tone-plum {
+  --app-ink: #9c3d8d;
+}
+
+.toolkit-label {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.toolkit-label strong {
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.toolkit-label small {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.apps-connect,
+.apps-feature .outline {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 7px 11px;
+  border-radius: 9px;
+}
+
+.apps-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+}
+
+.apps-linked svg.lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+}
+
+.apps-more {
+  display: flex;
+  margin: 20px auto 0;
+}
+
+.apps-empty {
+  max-width: 335px;
+  min-height: 240px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 20px 0;
+}
+
+.apps-empty > span {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--faint);
+  color: var(--secondary);
+}
+
+.apps-empty svg.lucide {
+  width: 22px;
+  height: 22px;
+}
+
+.apps-empty h3 {
+  margin: 6px 0 0;
+  font-size: 16px;
+}
+
+.apps-detail > button:first-child {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 17px 0;
+}
+
+.apps-detail .apps-feature {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 20px;
+}
+
+.apps-feature h3 {
+  margin: 0;
+  font-size: 18px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apps-detail p,
+.apps-permission p {
+  margin: 8px 0 13px;
+  max-width: 62ch;
+  line-height: 1.65;
+  color: var(--secondary);
+}
+
+.apps-account + .apps-account {
+  margin-top: 10px;
+}
+
+.apps-confirm {
+  background: var(--negative);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 15px;
+}
+
+.apps-confirm small {
+  margin: 4px 0 12px;
+  color: var(--secondary);
+}
+
+.apps-confirm > div {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.apps-permission label {
+  margin: 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.apps-permission label span:nth-child(2) {
+  flex: 1;
+}
+
+.apps-permission input[type='checkbox'] {
+  position: relative;
+  width: 42px;
+  height: 25px;
+  appearance: none;
+  background: var(--field-border);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 30px;
+  cursor: pointer;
+}
+
+.apps-permission input::before {
+  content: '';
+  display: block;
+  background: white;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0002;
+  transition: transform 0.18s;
+}
+
+.apps-permission input:checked {
+  background: #18845c;
+}
+
+.apps-permission input:checked::before {
+  transform: translateX(17px);
+}
+
+.apps-permission input:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.apps-permission input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.apps-needs {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.apps-private {
+  margin-top: 14px;
+}
+
+.apps-private small {
+  color: var(--secondary);
+  max-width: 60ch;
+}
+
+.apps-note {
+  padding-top: 17px;
+}
+
+@media (max-width: 695px) {
+  dialog[aria-label='Connected apps'] {
+    width: calc(100% - 20px);
+    max-height: 94dvh;
+  }
+  dialog[aria-label='Connected apps'] > section {
+    height: calc(94dvh - 2px);
+  }
+  .apps-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .apps-tabs {
+    gap: 14px;
+  }
+  .apps-tabs button {
+    font-size: 12.5px;
+  }
+  .apps-search input {
+    font-size: 16px;
+  }
+  .apps-feature {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .apps-account .toolkit-label {
+    min-width: 50%;
+  }
+  .apps-account .apps-linked {
+    margin-right: auto;
+  }
+  .apps-confirm .outline,
+  .apps-confirm .primary {
+    padding-inline: 10px;
+  }
+  .toolkit-open {
+    padding-block: 11px;
+  }
+}
+
+@media (max-width: 390px) {
+  .apps-tabs {
+    gap: 11px;
+  }
+  .apps-tabs button {
+    font-size: 12px;
+  }
+  .apps-tabs button span {
+    display: none;
+  }
+  .toolkit-open {
+    padding-left: 9px;
+    gap: 9px;
+  }
+  .toolkit-card {
+    padding-right: 9px;
+  }
+  .apps-message {
+    padding: 9px 10px;
+  }
+  .apps-preview small {
+    font-size: 12px;
+  }
+}
+.apps-preview a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.pair-cta {
+  padding-top: 2px;
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+}

@@ -90,7 +90,19 @@ const inks = [
   ['#efe4c5', '#775927'],
 ]
 
-export function Portrait({ name = '?', size = 32 }) {
+export function Portrait({ name = '?', size = 32, photo }) {
+  const [failed, setFailed] = React.useState()
+  if (photo && failed !== photo)
+    return (
+      <img
+        className="portrait user-photo"
+        alt=""
+        width={size}
+        height={size}
+        src={photo}
+        onError={() => setFailed(photo)}
+      />
+    )
   const label = String(name || '?').trim()
   const [background, color] = inks[hashName(label) % inks.length]
   return (
@@ -111,6 +123,20 @@ export function Portrait({ name = '?', size = 32 }) {
         .map((word) => [...word][0])
         .join('')
         .toUpperCase()}
+    </span>
+  )
+}
+
+export function RoomIcon({ room, size = 42 }) {
+  const [failed, setFailed] = React.useState()
+  const tone = friends[room.avatar % friends.length].paint[0]
+  return (
+    <span aria-hidden="true" className="room-icon" style={{ '--tone': tone, width: size, height: size }}>
+      {room.photo && failed !== room.photo ? (
+        <img alt="" src={room.photo} onError={() => setFailed(room.photo)} />
+      ) : (
+        <Bot size={Math.round(size * 0.65)} variant={room.avatar} />
+      )}
     </span>
   )
 }

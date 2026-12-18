@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Activity,
   ArrowRight,
-  ArrowUp,
+  Camera,
   AtSign,
   BookOpen,
   Cable,
@@ -16,7 +16,6 @@ import {
   Clock3,
   Copy,
   ExternalLink,
-  FileText,
   FlaskConical,
   Globe,
   KeyRound,
@@ -31,7 +30,6 @@ import {
   Moon,
   PanelRight,
   Plus,
-  Search,
   Send,
   Sun,
   Trash2,
@@ -39,8 +37,13 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { Bot, Portrait } from './avatars'
+import { Bot, Portrait, RoomIcon } from './avatars'
+import { Groups, WhatsAppGuide } from './Groups'
+import { Thread, Quote, EmojiButton } from './Thread'
+import { PhotoEditor } from './PhotoEditor'
+import { Apps } from './Apps'
 import './styles.css'
+import './groups.css'
 
 async function request(path, body) {
   const res = await fetch('/api/' + path, {
@@ -405,6 +408,7 @@ function Plan({ plan, act, jump, busy }) {
 }
 
 function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump }) {
+  const [replyTo, setReplyTo] = useState(null)
   const [text, setText] = useState(''),
     [above, setAbove] = useState(false)
   const list = useRef(),
@@ -445,12 +449,13 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
     const body = text.trim()
     if (!body || busy) return
     pin.current = true
-    if (retry.current?.text !== body)
-      retry.current = { text: body, private: direct, nonce: crypto.randomUUID() }
+    if (retry.current?.text !== body || retry.current?.replyTo !== replyTo?.id)
+      retry.current = { text: body, private: direct, nonce: crypto.randomUUID(), replyTo: replyTo?.id }
     const result = await act('send', retry.current)
     if (result) retry.current = null
     if (result) {
       setText((t) => (t === text ? '' : t))
+      setReplyTo(null)
       composer.current?.focus()
     }
   }
@@ -518,67 +523,19 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               </p>
             </div>
           )}
-          {messages.map((m, i) => {
-            const date = new Date(m.time),
-              prev = messages[i - 1]
-            const day = date.toDateString(),
-              showDay = !prev || day !== new Date(prev.time).toDateString()
-            return (
-              <React.Fragment key={m.id}>
-                {showDay && (
-                  <div className="date">
-                    {day === new Date().toDateString()
-                      ? 'Today'
-                      : date.toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
-                  </div>
-                )}
-                <div className="message" id={'msg-' + m.id}>
-                  {m.bot ? <Bot size={34} variant={r.avatar} /> : <Portrait name={m.author} size={34} />}
-                  <div className="bubble">
-                    <div className="author">
-                      <b>{m.bot ? 'Rally' : m.author}</b>
-                      {m.bot && <em>Agent</em>}
-                      {m.platform && m.platform !== 'web' && <em>{m.platform}</em>}
-                      {m.sample && <em>Sample</em>}
-                      <time dateTime={date.toISOString()}>
-                        {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-                      </time>
-                      {m.url && safeUrl(m.url) && (
-                        <a
-                          className="row"
-                          href={safeUrl(m.url)}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="Open original message"
-                        >
-                          <ExternalLink />
-                        </a>
-                      )}
-                    </div>
-                    <p>
-                      <Rich text={m.text} />
-                    </p>
-                    {m.media?.map((f, i) => (
-                      <a
-                        key={i}
-                        href={safeUrl(f.url) || undefined}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="row"
-                      >
-                        <FileText />
-                        {f.name}
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              </React.Fragment>
-            )
-          })}
+          <Thread
+            messages={messages}
+            room={r}
+            me={data.me}
+            direct={direct}
+            jump={jump}
+            Rich={Rich}
+            safeUrl={safeUrl}
+            reply={(m) => {
+              setReplyTo(m)
+              composer.current.focus()
+            }}
+          />
           {!direct && p && <Plan key={p.id} plan={p} act={act} jump={jump} busy={busy} />}
           {direct && r.share && (
             <div key={r.share.id} className="plan">
@@ -622,6 +579,7 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               ))}
             </div>
           )}
+          {replyTo && <Quote post={replyTo} cancel={() => setReplyTo(null)} jump={jump} />}
           <form
             className="composer"
             onSubmit={(e) => {
@@ -652,8 +610,9 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
                 }
               }}
             />
+            <EmojiButton composer={composer} text={text} setText={setText} />
             <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
-              {pending ? <Spin /> : <ArrowUp />}
+              {pending ? <Spin /> : <Send />}
             </button>
           </form>
           <div className="caption">
@@ -852,120 +811,13 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
   )
 }
 
-function Apps({ act, room, busy }) {
-  const [list, setList] = useState([]),
-    [accounts, setAccounts] = useState([]),
-    [configured, setConfigured] = useState(null)
-  const [search, setSearch] = useState(''),
-    [cursor, setCursor] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const calendarReady = accounts.some(
-    (a) =>
-      String(a.slug).toLowerCase().replace(/[-_ ]/g, '') === 'googlecalendar' &&
-      (!a.status || a.status.toLowerCase() === 'active'),
-  )
-  async function apps(action, options = {}) {
-    const res = await act('apps', { action, ...options }, true)
-    if (!res) return
-    setConfigured(res.configured)
-    if (res.accounts) setAccounts(res.accounts)
-    if (res.items) {
-      setList((old) => (options.cursor ? [...old, ...res.items] : res.items))
-      setCursor(res.nextCursor)
-    }
-    if (res.redirect && /^https:\/\//.test(res.redirect)) location.assign(res.redirect)
-    if (action === 'disconnect') await apps('connections')
-  }
-  async function catalog(next) {
-    setLoading(true)
-    await apps('catalog', { search, cursor: next })
-    setLoading(false)
-  }
-  useEffect(() => {
-    apps('connections')
-    catalog()
-  }, [])
-  return (
-    <>
-      {room && (
-        <div className="calendar-opt">
-          <label className="row calendar">
-            <input
-              type="checkbox"
-              checked={!!room.calendar}
-              disabled={busy || (!calendarReady && !room.calendar)}
-              onChange={(e) => act('calendar', { enabled: e.target.checked })}
-            />
-            Allow calendar access for this group
-          </label>
-          {!calendarReady && <small>Connect Google Calendar before enabling access.</small>}
-        </div>
-      )}
-      {configured === false ? (
-        <p className="muted">App connections haven’t been configured on this server.</p>
-      ) : (
-        <>
-          {accounts.map((a) => (
-            <div key={a.id} className="app-item row spread">
-              <b>{a.name || a.slug}</b>
-              <button
-                className="outline"
-                onClick={() => apps('disconnect', { accountId: a.id, slug: a.slug })}
-              >
-                Disconnect
-              </button>
-            </div>
-          ))}
-          <form
-            className="row"
-            onSubmit={(e) => {
-              e.preventDefault()
-              catalog()
-            }}
-          >
-            <input
-              autoFocus
-              aria-label="Search apps"
-              placeholder="Find an app"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <button className="outline" aria-label="Search" disabled={loading}>
-              <Search />
-            </button>
-          </form>
-          {list.map((a) => (
-            <div className="app-item row spread" key={a.slug}>
-              <span>{a.name}</span>
-              <button
-                className="outline"
-                disabled={a.connectable === false}
-                onClick={() => apps('connect', { slug: a.slug })}
-              >
-                {a.connectable === false ? 'Unavailable' : 'Connect'}
-              </button>
-            </div>
-          ))}
-          {loading ? (
-            <Spin />
-          ) : cursor ? (
-            <button className="outline full" onClick={() => catalog(cursor)}>
-              Load more
-            </button>
-          ) : (
-            configured && list.length === 0 && <small>No results</small>
-          )}
-        </>
-      )}
-    </>
-  )
-}
-
 const titles = {
   create: 'New group',
   join: 'Join a group',
   invite: 'Invite people',
-  members: 'Group members',
+  members: 'Group info',
+  profilePhoto: 'Profile photo',
+  groupPhoto: 'Group photo',
   demo: 'Try a sample',
   pair: 'Pair a chat',
   unpair: 'Unpair chat',
@@ -973,13 +825,29 @@ const titles = {
   image: 'Browser snapshot',
   source: 'Message source',
 }
-function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
+function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data }) {
   const { kind, item } = modal,
     [code, setCode] = useState(''),
     [copied, setCopied] = useState(false)
-  const [platform, setPlatform] = useState('telegram'),
+  const [platform, setPlatform] = useState(kind === 'pair' && typeof item === 'string' ? item : 'telegram'),
     [result, setResult] = useState('')
   const copyRef = useRef()
+  if (kind === 'profilePhoto' || kind === 'groupPhoto') {
+    const group = kind === 'groupPhoto'
+    const target = group ? r : data.me
+    return (
+      <PhotoEditor
+        group={group}
+        busy={busy}
+        name={target.name}
+        photo={target.photo}
+        onClose={close}
+        onSave={async (image) => {
+          if (await act('photo', { scope: group ? 'group' : 'profile', image })) close()
+        }}
+      />
+    )
+  }
   const create = kind === 'create'
   if (create || kind === 'join')
     return (
@@ -1040,9 +908,10 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
                 </select>
               </label>
             )}
+            {!invite && platform === 'whatsapp' && <WhatsAppGuide status={r.whatsapp} />}
             <button
               className="primary full"
-              disabled={busy}
+              disabled={busy || (!invite && platform === 'whatsapp' && !r.whatsapp?.configured)}
               onClick={async () => {
                 const res = await act(kind, invite ? {} : { platform })
                 if (res)
@@ -1054,6 +923,12 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
           </>
         ) : (
           <>
+            {!invite && (
+              <p>
+                Ask an authorized sender to post this command in the selected{' '}
+                {platform === 'whatsapp' ? 'WhatsApp' : platform} group within ten minutes.
+              </p>
+            )}
             <div className="row">
               <input
                 aria-label="Generated code"
@@ -1085,11 +960,31 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
   if (kind === 'members')
     return (
       <>
-        <p className="muted">{r.name}</p>
+        <div className="room-info">
+          <RoomIcon room={r} size={86} />
+          <h2>{r.name}</h2>
+          {r.admin && (
+            <button className="link" onClick={() => open('groupPhoto')}>
+              <Camera />
+              Edit group photo
+            </button>
+          )}
+        </div>
+        <h3>
+          {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
+        </h3>
         {r.members.map((m) => (
           <div className="row person" key={m.id}>
-            <Portrait name={m.name} />
-            {m.name}
+            <Portrait name={m.name} photo={m.photo} />
+            <span>
+              {m.name}
+              {m.id === data.me.id ? ' (you)' : ''}
+            </span>
+            {m.id === data.me.id && (
+              <button className="link person-edit" onClick={() => open('profilePhoto')}>
+                Edit photo
+              </button>
+            )}
           </div>
         ))}
         <button className="outline full" onClick={() => open('invite')}>
@@ -1098,7 +993,7 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
         </button>
       </>
     )
-  if (kind === 'apps') return <Apps room={r} act={act} busy={busy} />
+  if (kind === 'apps') return <Apps room={r} act={act} busy={busy} open={open} />
   if (kind === 'unpair')
     return (
       <>
@@ -1280,35 +1175,36 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
             Join with invite
           </button>
         </div>
-        <div className="group-label row spread">
-          Groups <small>{data.groups.length}</small>
-        </div>
-        <div className="groups">
-          {data.groups.map((g) => (
-            <button
-              key={g.id}
-              aria-current={r?.id === g.id}
-              onClick={() => {
-                setDirect(false)
-                setMenu(false)
-                switchRoom(g.id)
-              }}
-            >
-              <Bot variant={g.avatar} size={25} />
-              <span>{g.name}</span>
-            </button>
-          ))}
-        </div>
+        <Groups
+          data={data}
+          select={(id) => {
+            setDirect(false)
+            setMenu(false)
+            switchRoom(id)
+          }}
+        />
         <button onClick={() => open('apps')}>
           <LayoutGrid />
           Apps
         </button>
         <div className="profile row">
-          <Portrait name={data.me.name} size={35} />
-          <div>
-            <b>{data.me.name}</b>
-            <small>{data.me.email}</small>
-          </div>
+          <button
+            className="profile-link"
+            aria-label="Edit profile photo"
+            title="Edit profile photo"
+            onClick={() => open('profilePhoto')}
+          >
+            <span className="edit-photo">
+              <Portrait name={data.me.name} size={40} photo={data.me.photo} />
+              <span>
+                <Camera />
+              </span>
+            </span>
+            <span className="profile-info">
+              <b>{data.me.name}</b>
+              <small>{data.me.email}</small>
+            </span>
+          </button>
           <Icon label="Sign out" disabled={!!busy} onClick={() => act('logout')}>
             <LogOut />
           </Icon>
@@ -1322,14 +1218,22 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
           </Icon>
           {r ? (
             <>
-              <button className="heading" title={r.name} onClick={() => open('members')}>
-                <span>
-                  {r.name}
-                  <ChevronDown />
+              <button
+                className="heading"
+                title={r.name}
+                aria-label={'Group info for ' + r.name}
+                onClick={() => open('members')}
+              >
+                <RoomIcon room={r} size={42} />
+                <span className="heading-copy">
+                  <b>
+                    {r.name}
+                    <ChevronDown />
+                  </b>
+                  <small>
+                    {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
+                  </small>
                 </span>
-                <small>
-                  {r.members.length} {r.members.length === 1 ? 'member' : 'members'}
-                </small>
               </button>
               <div className={'tabs' + (direct ? ' private' : '')}>
                 <button aria-pressed={!direct} onClick={() => setDirect(false)}>
