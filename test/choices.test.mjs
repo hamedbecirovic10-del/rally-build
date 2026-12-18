@@ -8,6 +8,8 @@ test('private intent, ambiguous recipient and time interpretation',()=>{
   assert.equal(personal('Clear my limits').limits,null)
   assert.equal(explicit('I can’t make it at 19:00').block,1140)
   assert.equal(parseTime('7'),1140)
+  assert.equal(parseTime('10:00'),600)
+  assert.equal(personal('Keep dinner under €18 for me. Please keep that between us.').limits.cost,17.99)
   assert.ok(Number.isNaN(parseTime('18:99')))
 })
 test('same data produces revisions and minimal public explanations',async()=>{

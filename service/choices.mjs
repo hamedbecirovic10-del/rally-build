@@ -8,11 +8,11 @@ export function parseTime(t) {
   if(parts[3]){
     if(hour===0||hour>12)return NaN
     hour=hour%12+(/pm/i.test(parts[3])?12:0)
-  }else if(hour>0&&hour<=10&&!parts[1].startsWith('0')) hour+=12
+  }else if(hour>0&&hour<=10&&!parts[1].startsWith('0')&&(!parts[2]||parts[1].length===1)) hour+=12
   return hour*60+Number(parts[2]||0)
 }
 export const clock=n=>[Math.floor(n/60),n%60].map(v=>String(v).padStart(2,'0')).join(':')
-const costs=/(?:€\s*(\d+(?:[.,]\d+)?)\s*(?:max|pp\b|limit|ceiling|cap|budget|each|per (?:person|head))|\b(\d+(?:[.,]\d+)?)\s*(?:€|eur)\s*(?:max|limit|ceiling|cap|budget)|\b(?:budget|max(?:imum)?|limit|cap|ceiling|at most|up to)(?: of| is| at)?[:= ]+€?\s*(\d+(?:[.,]\d+)?)(?![\d:]))/i
+const costs=/(?:€\s*(\d+(?:[.,]\d+)?)\s*(?:max|pp\b|limit|ceiling|cap|budget|each|per (?:person|head))|\b(\d+(?:[.,]\d+)?)\s*(?:€|eur)\s*(?:max|limit|ceiling|cap|budget)|\b(?:budget|max(?:imum)?|limit|cap|ceiling|under|at most|up to)(?: of| is| at)?[:= ]+€?\s*(\d+(?:[.,]\d+)?)(?![\d:]))/i
 const timeRules=[
   ['from',/\b(?:(?:unavailable|not free|not available|busy|can['’]t make it) (?:until|before)|free (?:from|at|after)|available (?:from|at|after)|can (?:come|arrive|make(?: it)?)(?: at)?|earliest(?: is)?|no earlier than)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)/i],
   ['until',/\b(?:(?:leave|finish|be done|be out|go)(?: by| at| before)?|(?:free|available) until|busy from)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)/i],
@@ -22,7 +22,7 @@ export function explicit(text) {
   const result={}
   const clean=text.replace(/https?:\/\/\S+/gi,'').split(/\n|(?<=[.!?;])\s+/).filter(p=>!/^\s*>/.test(p)&&!p.includes('?')).join(' ')
   const cash=costs.exec(clean)
-  if(cash)result.cost=Number(cash.slice(1).find(Boolean).replace(',','.'))
+  if(cash)result.cost=Number(cash.slice(1).find(Boolean).replace(',','.'))-(/^under/i.test(cash[0])?0.01:0)
   for(const [name,re] of timeRules){
     const value=re.exec(clean)?.[1]
     if(value) result[name]=parseTime(value)

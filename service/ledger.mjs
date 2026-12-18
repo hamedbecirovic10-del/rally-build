@@ -175,7 +175,8 @@ export class Ledger {
   stream(person,room,privateView=false,limit=250) {
     this.require(person,room)
     const dest=privateView?person:''
-    return this.rows('SELECT id,body FROM posts WHERE room=? AND recipient=? ORDER BY seq DESC LIMIT ?',room,dest,limit)
+    const order=privateView?'seq DESC':"json_extract(body,'$.time') DESC, seq DESC"
+    return this.rows('SELECT id,body FROM posts WHERE room=? AND recipient=? ORDER BY '+order+' LIMIT ?',room,dest,limit)
       .reverse().map(({id,body})=>dest?this.open(room+dest+id,body):JSON.parse(body))
   }
   collection(person,room,kind){
