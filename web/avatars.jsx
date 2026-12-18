@@ -92,6 +92,12 @@ export function Bot({ variant = 0, size = 30, mood = 'idle', className = '' }) {
           <path d="M8 11h2v4H8zm6 0h2v4h-2z" />
         )}
       </g>
+      {mood === 'thinking' && (
+        <g fill={light}>
+          <path className="spark" d="M22 1h1v2h2v1h-2v2h-1V4h-2V3h2z" />
+          <path className="spark" d="M1 3h1v1h1v1H2v1H1V5H0V4h1z" />
+        </g>
+      )}
     </svg>
   )
 }

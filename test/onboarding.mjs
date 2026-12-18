@@ -34,7 +34,7 @@ async function toggle(page, theme) {
 async function signup(page, name) {
   await page.getByLabel('Display name').fill(name)
   await page.getByLabel('Email').fill(name + '@team.test')
-  await page.getByLabel('Password').fill(randomUUID())
+  await page.getByLabel('Password', { exact: true }).fill(randomUUID())
   await button(page, 'Create account').click()
 }
 let browser
@@ -42,7 +42,8 @@ try {
   browser = await chromium.launch(
     process.env.RALLY_CHROME_PATH ? { executablePath: process.env.RALLY_CHROME_PATH } : { channel: 'chrome' },
   )
-  const owner = await browser.newPage({ viewport: { width: 1440, height: 940 }, colorScheme: 'light' })
+  const host = await browser.newContext({ viewport: { width: 1440, height: 940 }, colorScheme: 'light' })
+  const owner = await host.newPage()
   const guest = await browser.newPage({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -60,6 +61,15 @@ try {
     })
   }
   await owner.goto(url)
+  await button(owner, 'Start now').waitFor()
+  await capture(owner, 'landing')
+  await button(owner, 'Try a sample').click()
+  await button(owner, '18:30').click()
+  await owner.getByText('18:30 – 19:30').waitFor()
+  await button(owner, '19:30').click()
+  await owner.getByText('No time works').waitFor()
+  await button(owner, 'Back to top ↑').click()
+  await button(owner, 'Start now').click()
   await button(owner, 'Create account').waitFor()
   await checkTheme(owner, 'dark')
   await capture(owner, 'auth')
@@ -115,6 +125,12 @@ try {
   await button(guest, 'Group chat').waitFor()
   assert.doesNotMatch(await guest.locator('body').innerText(), /because of work|make 7|Draft for me/)
   await checkTheme(guest, 'dark')
+  const otherTab = await owner.context().newPage()
+  await otherTab.goto(url)
+  await button(otherTab, 'Sign out').click()
+  await button(owner, 'Start now').waitFor()
+  assert.doesNotMatch(await owner.locator('body').innerText(), /because of work|Kept private/)
+  await button(guest, 'Group chat').waitFor()
   assert.deepEqual(events, [])
   console.log(
     'Passed sign-up, join by link, desktop and mobile appearance, reloads, isolated drafts and private consent',

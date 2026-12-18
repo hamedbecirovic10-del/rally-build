@@ -28,6 +28,7 @@ import {
   LogOut,
   Menu,
   MessagesSquare,
+  Monitor,
   Moon,
   PanelRight,
   Plus,
@@ -35,7 +36,6 @@ import {
   Sun,
   Trash2,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react'
 import { Bot, Portrait, RoomIcon, agentPalette } from './avatars'
@@ -43,11 +43,14 @@ import { Groups, WhatsAppGuide, LinqGuide, platformLabel } from './Groups'
 import { Thread, Quote, EmojiButton } from './Thread'
 import { PhotoEditor } from './PhotoEditor'
 import { Apps } from './Apps'
+import { Auth } from './Auth'
+import { Computer } from './Computer'
 import './styles.css'
 import './groups.css'
 import { ActionCenter, ActionCard, Compose } from './Actions'
 import './actions.css'
 
+const tabID = crypto.randomUUID()
 async function request(path, body) {
   const res = await fetch('/api/' + path, {
     cache: 'no-store',
@@ -58,7 +61,13 @@ async function request(path, body) {
     }),
   })
   const data = await res.json()
-  if (!res.ok || data.error) throw new Error(data.error || 'Could not complete the request.')
+  if (!res.ok || data.error)
+    throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: res.status })
+  if (['login', 'signup', 'logout'].includes(path) && typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('rally-session')
+    channel.postMessage(tabID)
+    channel.close()
+  }
   return data
 }
 const joinCode = () => new URLSearchParams(location.hash.slice(1)).get('join') || ''
@@ -101,9 +110,22 @@ function ThemeToggle() {
   const next = dark ? 'light' : 'dark'
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme
+    const root = document.documentElement
+    const changed = root.dataset.theme !== theme
+    root.dataset.theme = theme
     document.querySelector('meta[name="color-scheme"]').content = theme
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#191a1d' : '#ffffff'
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#121212' : '#ffffff'
+    if (!changed) return
+    // Paint the palette atomically. Button hover fades otherwise briefly
+    // leave dark labels on dark surfaces when the surrounding canvas switches.
+    root.classList.add('changing-theme')
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => root.classList.remove('changing-theme'))
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      root.classList.remove('changing-theme')
+    }
   }, [theme, dark])
 
   useEffect(() => {
@@ -174,111 +196,6 @@ function Modal({ title, close, children }) {
         {children}
       </section>
     </dialog>
-  )
-}
-
-function Auth({ onSuccess }) {
-  const [signup, setSignup] = useState(true),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('')
-  async function submit(e) {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await request(signup ? 'signup' : 'login', Object.fromEntries(new FormData(e.target)))
-      await onSuccess()
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <main className="auth">
-      <article>
-        <Brand />
-        <ThemeToggle />
-        <form onSubmit={submit}>
-          <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
-          <p>
-            {joinCode()
-              ? 'Your group invite is ready. Sign in or create an account to join.'
-              : 'Plan together. Keep personal details private.'}
-          </p>
-          {signup && (
-            <label>
-              Display name
-              <input autoComplete="name" name="name" placeholder="Your name" required maxLength={48} />
-            </label>
-          )}
-          <label>
-            Email
-            <input type="email" name="email" placeholder="you@example.com" autoComplete="email" required />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              name="password"
-              placeholder={signup ? 'At least 8 characters' : 'Your password'}
-              autoComplete={signup ? 'new-password' : 'current-password'}
-              required
-              maxLength={256}
-              minLength={signup ? 8 : 1}
-            />
-          </label>
-          {error && (
-            <div role="alert" className="error">
-              {error}
-            </div>
-          )}
-          <button className="primary full" disabled={busy}>
-            {busy ? <Spin /> : signup ? 'Create account' : 'Sign in'}
-            <ArrowRight />
-          </button>
-          <div className="switch">
-            {signup ? 'Already have an account?' : 'New to Rally?'}{' '}
-            <button
-              type="button"
-              className="link"
-              disabled={busy}
-              onClick={() => {
-                setSignup(!signup)
-                setError('')
-              }}
-            >
-              {signup ? 'Sign in' : 'Create account'}
-            </button>
-          </div>
-        </form>
-      </article>
-      <aside aria-label="Example of a private request and its group result">
-        <div className="scene">
-          <div className="example private">
-            <small>
-              <LockKeyhole /> Private with Rally
-            </small>
-            <p>Keep dinner under €18 for me. Please keep that between us.</p>
-          </div>
-          <Bot size={84} mood="success" />
-          <div className="example">
-            <small>
-              <Users /> In the group
-            </small>
-            <h2>Friday dinner</h2>
-            <p>Ember works for everyone. Shall we meet there at 6?</p>
-            <div className="avatar-stack">
-              {['M', 'A', 'J'].map((name) => (
-                <Portrait key={name} name={name} />
-              ))}
-            </div>
-          </div>
-        </div>
-        <strong>One plan. Everyone considered.</strong>
-        <p>Rally finds common ground without sharing private requests.</p>
-      </aside>
-    </main>
   )
 }
 
@@ -666,6 +583,9 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
             >
               <Plus />
             </button>
+            <Icon label="Open my computer" className="computer-trigger" onClick={() => open('computer')}>
+              <Monitor />
+            </Icon>
             <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
               <ArrowUp aria-hidden="true" />
             </button>
@@ -713,6 +633,9 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
             <FlaskConical /> Try a sample <ChevronRight />
           </button>
         )}
+        <button className="rail-apps row rail-computer" onClick={() => open('computer')}>
+          <Monitor /> My computer <ChevronRight />
+        </button>
         <section>
           <header>
             <h3>
@@ -879,6 +802,7 @@ const titles = {
   pair: 'Pair a chat',
   unpair: 'Unpair chat',
   apps: 'Connected apps',
+  computer: 'My computer',
   actions: 'App actions',
   compose: 'Prepare action',
   review: 'Review action',
@@ -1099,6 +1023,7 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect, data
         </button>
       </>
     )
+  if (kind === 'computer') return <Computer room={r} act={act} sampleUrl={sampleUrl} />
   if (kind === 'image')
     return (
       <>
@@ -1457,6 +1382,13 @@ function App() {
       setOffline(false)
     } catch (err) {
       if (ticket !== seq.current) return
+      if ([401, 403].includes(err.status) && next) {
+        session.current = ''
+        current.current = ''
+        setData(null)
+        history.replaceState(null, '', location.pathname)
+        return refresh('')
+      }
       if (next && !current.current) {
         return refresh('')
       }
@@ -1472,16 +1404,31 @@ function App() {
   useEffect(() => {
     refresh()
     const timer = setInterval(() => {
-      if (!document.hidden && !reading.current) refresh()
+      if (session.current !== undefined && !document.hidden && !reading.current) refresh()
     }, 1500)
     const pop = () => refresh(new URLSearchParams(location.search).get('room') || '')
     const visible = () => {
       if (!document.hidden) refresh()
     }
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rally-session') : null
+    if (channel)
+      channel.onmessage = (event) => {
+        if (event.data === tabID) return
+        // Another tab signed in or out. Unmount every private surface before
+        // attempting to restore any room from the new session.
+        session.current = ''
+        current.current = ''
+        setData(null)
+        setBusy(null)
+        setError('')
+        history.replaceState(null, '', location.pathname)
+        void refresh('')
+      }
     window.addEventListener('popstate', pop)
     document.addEventListener('visibilitychange', visible)
     return () => {
       clearInterval(timer)
+      channel?.close()
       window.removeEventListener('popstate', pop)
       document.removeEventListener('visibilitychange', visible)
     }
@@ -1515,6 +1462,8 @@ function App() {
       if (!silent) await refresh()
       return result
     } catch (err) {
+      // Computer details and errors belong solely to the private viewer.
+      if (action === 'computer' || action === 'terminal') throw err
       if (uid === session.current) setError(err.message)
     } finally {
       if (!silent) {
@@ -1538,10 +1487,10 @@ function App() {
       )}
       {!data ? (
         <div className="loading">
-          <Bot size={64} />
+          <Bot size={64} mood="thinking" />
         </div>
       ) : !data.me ? (
-        <Auth onSuccess={() => refresh()} />
+        <Auth request={request} theme={<ThemeToggle />} joinCode={joinCode} onSuccess={() => refresh()} />
       ) : (
         <Workspace
           key={data.me.id + '-' + data.room?.id}
