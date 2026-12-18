@@ -3,6 +3,7 @@ import { personal, shared, explicit, choose, clock, proposal } from './choices.m
 import { brain } from './reasoning.mjs'
 import { createBrowser, MENU_URL } from './browser.mjs'
 import { createApps } from './apps.mjs'
+import { whatsappStatus } from './channels.mjs'
 
 const examples = {
   link: ['Hamed', 'telegram', MENU_URL],
@@ -32,7 +33,7 @@ export function workspace(db, env = process.env, provider = fetch) {
 
   function state(me, selected) {
     const groups = me ? db.groups(me.id) : []
-    const top = { me, groups, demo, model: ai.name }
+    const top = { me: me && { ...me, photo: db.profilePhoto(me.id) }, groups, demo, model: ai.name }
     if (!me || (!selected && !groups.length)) return top
     const id = selected || groups[0].id
     const info = guard(me.id, id)
@@ -40,8 +41,9 @@ export function workspace(db, env = process.env, provider = fetch) {
       ...top,
       room: {
         ...groups.find((g) => g.id === id),
-        members: db.members(id).map(({ name, id }) => ({ id, name })),
+        members: db.members(id).map(({ name, id, photo }) => ({ id, name, photo })),
         calendar: !!info.calendar,
+        whatsapp: info.creator === me.id ? whatsappStatus(env) : undefined,
         share: db.prefs(me.id, id, 'share'),
         messages: db.stream(me.id, id),
         private: db.stream(me.id, id, true),

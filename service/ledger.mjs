@@ -28,6 +28,30 @@ export function line(value, max = 200) {
 }
 const day = 86400000
 
+// The version token is specific to one viewing context. It never grants access by itself.
+function photoUrl(scope, subject, version, room) {
+  if (!version) return
+  const params = new URLSearchParams({ scope })
+  if (scope === 'profile') params.set('id', subject)
+  if (room) params.set('room', room)
+  params.set('v', hash(JSON.stringify([scope, subject, room, version])))
+  return '/api/photo?' + params
+}
+
+function preview(body) {
+  if (!body) return
+  const { author, actor, text, time, bot } = JSON.parse(body)
+  return {
+    author,
+    actor,
+    text: Array.from(text || '')
+      .slice(0, 100)
+      .join(''),
+    time,
+    bot,
+  }
+}
+
 export class Ledger {
   #key
   #db
@@ -48,6 +72,8 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY, platform TEXT, chat TEXT, room TEXT, title TEXT, history TEXT, UNIQUE(platform,chat));
       CREATE TABLE IF NOT EXISTS posts(seq INTEGER PRIMARY KEY, room TEXT, recipient TEXT, id TEXT UNIQUE, body TEXT, onceKey TEXT UNIQUE);
       CREATE INDEX IF NOT EXISTS room_stream ON posts(room,recipient,seq);
+      CREATE INDEX IF NOT EXISTS public_previews ON posts(room,json_extract(body,'$.time') DESC,seq DESC) WHERE recipient='';
+      CREATE TABLE IF NOT EXISTS photos(scope TEXT, subject TEXT, version TEXT, bytes BLOB NOT NULL, PRIMARY KEY(scope,subject));
       CREATE TABLE IF NOT EXISTS uploads(room TEXT, id TEXT PRIMARY KEY, bytes BLOB);
       CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, room TEXT, kind TEXT, text TEXT, done INTEGER, source TEXT);
       CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, room TEXT, revision INTEGER, detail TEXT);
@@ -153,9 +179,52 @@ export class Ledger {
   }
   groups(person) {
     return this.rows(
-      'SELECT id,name,avatar,creator FROM rooms JOIN roster ON rooms.id=room WHERE person=? ORDER BY rooms.rowid DESC',
+      `SELECT rooms.id,name,avatar,creator,photos.version,
+       (SELECT body FROM posts WHERE posts.room=rooms.id AND recipient=''
+        ORDER BY json_extract(body,'$.time') DESC, seq DESC LIMIT 1) AS lastPost
+       FROM rooms JOIN roster ON rooms.id=roster.room
+       LEFT JOIN photos ON photos.scope='group' AND photos.subject=rooms.id
+       WHERE person=? ORDER BY rooms.rowid DESC`,
       person,
-    ).map(({ creator, ...g }) => ({ ...g, admin: creator === person }))
+    ).map(({ creator, version, lastPost, ...g }) => ({
+      ...g,
+      admin: creator === person,
+      photo: photoUrl('group', g.id, version, g.id),
+      preview: preview(lastPost),
+    }))
+  }
+  profilePhoto(person) {
+    const row = this.one("SELECT version FROM photos WHERE scope='profile' AND subject=?", person)
+    return photoUrl('profile', person, row?.version)
+  }
+  setPhoto(person, scope, room, bytes) {
+    check(scope === 'profile' || scope === 'group', 'Unknown photo type.', 400)
+    if (scope === 'group') this.require(person, room, true)
+    const subject = scope === 'group' ? room : person
+    if (bytes === null) {
+      this.run('DELETE FROM photos WHERE scope=? AND subject=?', scope, subject)
+      return null
+    }
+    const version = uid()
+    this.run('INSERT OR REPLACE INTO photos VALUES(?,?,?,?)', scope, subject, version, bytes)
+    return photoUrl(scope, subject, version, scope === 'group' ? room : undefined)
+  }
+  photo(person, params) {
+    const scope = params.get('scope')
+    const room = params.get('room') ?? undefined
+    const subject = scope === 'profile' ? params.get('id') : room
+    check(scope === 'profile' || scope === 'group', 'Unknown photo type.', 400)
+    if (room !== undefined) {
+      this.require(person, line(room, 60))
+      if (scope === 'profile') this.require(line(subject, 60), room)
+    } else check(scope === 'profile' && subject === person)
+    const row = this.one('SELECT version, bytes FROM photos WHERE scope=? AND subject=?', scope, subject)
+    check(
+      row && photoUrl(scope, subject, row.version, room) === '/api/photo?' + params,
+      'Photo unavailable.',
+      404,
+    )
+    return row.bytes
   }
   require(person, room, admin = false) {
     const found = this.one(
@@ -296,9 +365,11 @@ export class Ledger {
   }
   members(room) {
     return this.rows(
-      'SELECT id,name,calendar FROM roster JOIN people ON id=person WHERE room=? ORDER BY roster.rowid',
+      `SELECT id,name,calendar,photos.version FROM roster JOIN people ON id=person
+       LEFT JOIN photos ON photos.scope='profile' AND photos.subject=people.id
+       WHERE room=? ORDER BY roster.rowid`,
       room,
-    )
+    ).map(({ version, ...member }) => ({ ...member, photo: photoUrl('profile', member.id, version, room) }))
   }
   proposal(person, room) {
     const current = this.require(person, room)

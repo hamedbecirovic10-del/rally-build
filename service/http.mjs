@@ -5,6 +5,7 @@ import { Ledger, check, line } from './ledger.mjs'
 import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
 import { MENU_HTML } from './browser.mjs'
+import { decodePhoto, photoBodyLimit } from './photos.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -18,13 +19,13 @@ const bool = (value) => {
   check(typeof value === 'boolean', 'Choose yes or no.', 400)
   return value
 }
-async function jsonInput(req) {
+async function jsonInput(req, limit = 40000) {
   check(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON required.', 415)
   const blocks = []
   let size = 0
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length
-    if (size > 40000) {
+    if (size > limit) {
       req.resume()
       check(false, 'Message too large.', 413)
     }
@@ -45,6 +46,7 @@ export function application({ directory, env = process.env, transport, provider 
   if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
     throw Error('Use an HTTPS origin without a trailing slash.')
   const attempts = new Map()
+  let photoJobs = 0
   const clear = setInterval(() => attempts.clear(), 60000).unref()
   async function perform(person, action, body) {
     const { id } = person
@@ -140,6 +142,11 @@ export function application({ directory, env = process.env, transport, provider 
       const me = db.who(cookie)
       if (req.method === 'GET') {
         if (pathname === '/api/state') return respond(rooms.state(me, searchParams.get('room')))
+        if (pathname === '/api/photo') {
+          check(me, 'Sign in.', 401)
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+          return respond(db.photo(me.id, searchParams), 200, 'image/jpeg')
+        }
         if (pathname === '/api/media') {
           check(me, 'Sign in.', 401)
           const room = line(searchParams.get('room'))
@@ -166,6 +173,26 @@ export function application({ directory, env = process.env, transport, provider 
       }
       check(req.method === 'POST' && pathname.startsWith('/api/'), 'Not found.', 404)
       const action = pathname.slice(5)
+      if (action === 'photo') {
+        check(me, 'Please sign in first.', 401)
+        const key = 'photo:' + me.id
+        attempts.set(key, (attempts.get(key) || 0) + 1)
+        check(attempts.get(key) <= 40 && photoJobs < 4, 'Please retry shortly.', 429)
+        photoJobs++
+        try {
+          const body = await jsonInput(req, photoBodyLimit)
+          check(body.actor === me.id, 'Your account changed. Please refresh.', 409)
+          const { scope, image } = body
+          check(scope === 'profile' || scope === 'group', 'Unknown photo type.', 400)
+          const room = scope === 'group' ? line(body.room, 60) : undefined
+          if (room) db.require(me.id, room, true)
+          const bytes = await decodePhoto(image)
+          check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+          return respond({ photo: db.setPhoto(me.id, scope, room, bytes) })
+        } finally {
+          photoJobs--
+        }
+      }
       const body = await jsonInput(req)
       if (['signup', 'login', 'pair', 'invite', 'join'].includes(action)) {
         const key = me?.id || req.socket.remoteAddress
