@@ -47,32 +47,70 @@ export function Bot({ variant = 0, size = 30, mood = 'idle', className = '' }) {
   const friend = friends[variant % friends.length] || friends[0]
   const [main, dark, light] = friend.paint
   return (
-    <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24"
-      fill={main} shapeRendering="crispEdges" className={'bot bot-' + mood + ' ' + className}>
-      <path d={friend.crown} className="antenna"/>
-      <path d={friend.shell}/>
-      <path fill={dark} d={friend.trim}/>
-      <path fill={light} d="M5 7h6v1H5zm-2 2h2v2H3z"/>
-      <path className="visor" fill="#281e24" d="M5 10h14v1h1v5h-1v1H5v-1H4v-5h1z"/>
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={main}
+      shapeRendering="crispEdges"
+      className={'bot bot-' + mood + ' ' + className}
+    >
+      <path d={friend.crown} className="antenna" />
+      <path d={friend.shell} />
+      <path fill={dark} d={friend.trim} />
+      <path fill={light} d="M5 7h6v1H5zm-2 2h2v2H3z" />
+      <path className="visor" fill="#281e24" d="M5 10h14v1h1v5h-1v1H5v-1H4v-5h1z" />
       <g fill="#fffbed" className="eyes">
-        {mood === 'success' ? <path d="M6 13h1v-1h1v-1h2v1h1v2H9v-1H8v1H6zm7-1h1v-1h2v1h1v1h1v1h-2v-1h-1v1h-2z"/>
-          : mood === 'thinking' ? <>{[7,11,15].map(x => <rect key={x} x={x} y="13" width="2" height="2"/>)}</>
-          : mood === 'approval' ? <path d="M7 11h3v4H7zm7-1h2v4h-2zm0 5h2v1h-2z"/>
-          : <path d="M8 11h2v4H8zm6 0h2v4h-2z"/>}
+        {mood === 'success' ? (
+          <path d="M6 13h1v-1h1v-1h2v1h1v2H9v-1H8v1H6zm7-1h1v-1h2v1h1v1h1v1h-2v-1h-1v1h-2z" />
+        ) : mood === 'thinking' ? (
+          <>
+            {[7, 11, 15].map((x) => (
+              <rect key={x} x={x} y="13" width="2" height="2" />
+            ))}
+          </>
+        ) : mood === 'approval' ? (
+          <path d="M7 11h3v4H7zm7-1h2v4h-2zm0 5h2v1h-2z" />
+        ) : (
+          <path d="M8 11h2v4H8zm6 0h2v4h-2z" />
+        )}
       </g>
     </svg>
   )
 }
 
 const inks = [
-  ['#fde3ca', '#8e4a1f'], ['#dcdffb', '#4b4d99'], ['#d5ebe7', '#1d695d'],
-  ['#f6dce5', '#993657'], ['#dcebf8', '#376b90'], ['#efe4c5', '#775927'],
+  ['#fde3ca', '#8e4a1f'],
+  ['#dcdffb', '#4b4d99'],
+  ['#d5ebe7', '#1d695d'],
+  ['#f6dce5', '#993657'],
+  ['#dcebf8', '#376b90'],
+  ['#efe4c5', '#775927'],
 ]
 
 export function Portrait({ name = '?', size = 32 }) {
   const label = String(name || '?').trim()
   const [background, color] = inks[hashName(label) % inks.length]
-  return <span aria-hidden="true" className="portrait" style={{ '--paper-tone':background, '--ink-tone':color, width: size, height: size, fontSize: Math.round(size * .37) }}>
-    {label.split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toUpperCase()}
-  </span>
+  return (
+    <span
+      aria-hidden="true"
+      className="portrait"
+      style={{
+        '--paper-tone': background,
+        '--ink-tone': color,
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.37),
+      }}
+    >
+      {label
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((word) => [...word][0])
+        .join('')
+        .toUpperCase()}
+    </span>
+  )
 }

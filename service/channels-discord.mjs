@@ -1,7 +1,13 @@
 // Keep the heartbeat independent of the per-channel queues. A slow answer in
 // one group must not block other groups or trigger a gateway disconnect.
 export function discordGateway(token, receive, Socket, signal, warn) {
-  let socket, timer, heartbeat, session, seq = null, self, resumeUrl
+  let socket,
+    timer,
+    heartbeat,
+    session,
+    seq = null,
+    self,
+    resumeUrl
   let backoff = 5000
   const queues = new Map()
   function reset() {
@@ -17,10 +23,18 @@ export function discordGateway(token, receive, Socket, signal, warn) {
     if (signal.aborted) return
     try {
       socket = new Socket((resumeUrl ?? 'wss://gateway.discord.gg') + '/?v=10&encoding=json')
-    } catch { reconnect(); return }
+    } catch {
+      reconnect()
+      return
+    }
     let acknowledged = true
-    const send = (op, d) => { if (socket.readyState === 1) socket.send(JSON.stringify({ op, d })) }
-    const pulse = () => { acknowledged = false; send(1, seq) }
+    const send = (op, d) => {
+      if (socket.readyState === 1) socket.send(JSON.stringify({ op, d }))
+    }
+    const pulse = () => {
+      acknowledged = false
+      send(1, seq)
+    }
     socket.onerror = () => socket.close(4000)
     socket.onclose = ({ code }) => {
       clearTimeout(heartbeat)
@@ -35,7 +49,12 @@ export function discordGateway(token, receive, Socket, signal, warn) {
     socket.onmessage = ({ data }) => {
       if (signal.aborted) return
       let frame
-      try { frame = JSON.parse(data) } catch { socket.close(4000); return }
+      try {
+        frame = JSON.parse(data)
+      } catch {
+        socket.close(4000)
+        return
+      }
       const { op, t, s, d } = frame
       if (s != null) seq = s
       if (op === 10) {
@@ -46,8 +65,12 @@ export function discordGateway(token, receive, Socket, signal, warn) {
         }
         heartbeat = setTimeout(tick, Math.random() * d.heartbeat_interval)
         if (session) send(6, { token, session_id: session, seq })
-        else send(2, { token, intents: (1 << 0) | (1 << 9) | (1 << 15),
-          properties: { os: process.platform, browser: 'Rally', device: 'Rally' } })
+        else
+          send(2, {
+            token,
+            intents: (1 << 0) | (1 << 9) | (1 << 15),
+            properties: { os: process.platform, browser: 'Rally', device: 'Rally' },
+          })
       } else if (op === 11) acknowledged = true
       else if (op === 1) pulse()
       else if (op === 7 || op === 9) {
@@ -65,15 +88,21 @@ export function discordGateway(token, receive, Socket, signal, warn) {
         const work = (queues.get(key) ?? Promise.resolve())
           .then(() => !signal.aborted && receive(d, self))
           .catch(() => warn('Discord message failed. Check bot permissions and connectivity.'))
-          .finally(() => { if (queues.get(key) === work) queues.delete(key) })
+          .finally(() => {
+            if (queues.get(key) === work) queues.delete(key)
+          })
         queues.set(key, work)
       }
     }
   }
-  signal.addEventListener('abort', () => {
-    clearTimeout(timer)
-    clearTimeout(heartbeat)
-    socket?.close(1000)
-  }, { once: true })
+  signal.addEventListener(
+    'abort',
+    () => {
+      clearTimeout(timer)
+      clearTimeout(heartbeat)
+      socket?.close(1000)
+    },
+    { once: true },
+  )
   connect()
 }
