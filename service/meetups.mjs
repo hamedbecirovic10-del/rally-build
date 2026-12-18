@@ -227,7 +227,7 @@ function snapshot(space, id) {
   check(person)
   return {
     sample: !!space.sample,
-    members: space.members.map(({ id, name }) => ({ id, name })),
+    members: space.members.map(({ id, name, username }) => ({ id, name, username })),
     events: space.events.map((e) => eventView(space, e, person)),
     quiet: quietFor(space, id),
     travel: travelFor(space, id),

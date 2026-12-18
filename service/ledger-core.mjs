@@ -249,16 +249,22 @@ export class LedgerCore {
     return id
   }
   groups(person) {
+    // Refresh open member selectors on joins and profile edits even before a
+    // group has meetups. Never include a private preference or invite here.
     return this.rows(
       `SELECT rooms.id,name,avatar,creator,photos.version,
+       (SELECT json_group_array(json_array(p.id,p.name,mp.username))
+        FROM roster r JOIN people p ON p.id=r.person
+        JOIN member_profiles mp ON mp.account=p.id WHERE r.room=rooms.id) AS rosterState,
        (SELECT body FROM posts WHERE posts.room=rooms.id AND recipient=''
         ORDER BY json_extract(body,'$.time') DESC, seq DESC LIMIT 1) AS lastPost
        FROM rooms JOIN roster ON rooms.id=roster.room
        LEFT JOIN photos ON photos.scope='group' AND photos.subject=rooms.id
        WHERE person=? ORDER BY rooms.rowid DESC`,
       person,
-    ).map(({ creator, version, lastPost, ...g }) => ({
+    ).map(({ creator, version, lastPost, rosterState, ...g }) => ({
       ...g,
+      rosterKey: hash(rosterState),
       admin: creator === person,
       photo: photoUrl('group', g.id, version, g.id),
       preview: preview(lastPost),
@@ -311,18 +317,20 @@ export class LedgerCore {
     if (person && updated.changes)
       this.run('INSERT OR REPLACE INTO meetup_revisions VALUES(?,?,?)', room, person, uid())
   }
-  // The matcher only needs names and scheduling inputs. Fetch the roster in
+  // The matcher needs public identities and scheduling inputs. Fetch the roster in
   // one read, keeping decrypted limits and per-person versions server-side.
   meetupMembers(room) {
     return this.rows(
-      `SELECT p.id,p.name,r.limits,v.version FROM roster r
+      `SELECT p.id,p.name,mp.username,r.limits,v.version FROM roster r
        JOIN people p ON p.id=r.person
+       JOIN member_profiles mp ON mp.account=p.id
        LEFT JOIN meetup_revisions v ON v.room=r.room AND v.person=r.person
        WHERE r.room=? ORDER BY r.rowid`,
       room,
-    ).map(({ id, name, limits, version }) => ({
+    ).map(({ id, name, username, limits, version }) => ({
       id,
       name,
+      username,
       version,
       limits: limits ? this.open(JSON.stringify(['limits', id, room]), limits) : {},
     }))

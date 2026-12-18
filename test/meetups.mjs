@@ -139,7 +139,7 @@ try {
   await check('Minimum Turnout')
   await snap('light')
   // Check that two real sessions see each other's changes through normal polling.
-  async function account(name) {
+  async function account(name, username = name) {
     const client = await browser.newPage({
       viewport: { width: 375, height: 812 },
       isMobile: true,
@@ -156,17 +156,22 @@ try {
       assert.equal(response.status(), 200)
       return response.json()
     }
-    await call('signup', { name, email: name + '@friends.test', password: randomUUID() })
+    await call('signup', { name, username, email: username + '@friends.test', password: randomUUID() })
     const actor = (await call('state')).me.id
     return { client, post: (path, body) => call(path, { actor, ...body }) }
   }
   const ana = await account('Ana')
-  const ben = await account('Ben')
+  const ben = await account('Pat', 'pat_runner')
   const { room } = await ana.post('create', { name: 'Runners' })
   const { code } = await ana.post('invite', { room })
-  await ben.post('join', { code })
-  await Promise.all([ana, ben].map((x) => x.client.goto(url + '/?meetups=1')))
   page = ana.client
+  await page.goto(url + '/?meetups=1')
+  await check('1 member')
+  assert.ok(await button(/Quiet Invites/).isDisabled())
+  await ben.post('join', { code })
+  await check('2 members')
+  assert.ok(await button(/Quiet Invites/).isEnabled())
+  await ben.client.goto(url + '/?meetups=1')
   await tap(/Minimum Turnout/)
   await page.getByLabel('Meetup name').fill('Evening run')
   await page.getByLabel('Meeting spot').fill('North gate')
@@ -180,9 +185,20 @@ try {
   page = ana.client
   await check(/Confirmed · 2 going/)
   await back()
+  const secondPat = await account('Pat', 'pat_walker')
+  await secondPat.post('join', await ana.post('invite', { room }))
+  await check('3 members')
   await tap(/Quiet Invites/)
+  const friend = page.getByLabel('Friend', { exact: true })
+  assert.deepEqual(await friend.locator('option').allTextContents(), [
+    '@pat_runner · Pat',
+    '@pat_walker · Pat',
+  ])
+  await friend.selectOption({ label: '@pat_runner · Pat' })
   await tap('Save private invite')
   await check('Only you can see this')
+  await check('Coffee with @pat_runner · Pat')
+  await snap('same-name')
   page = ben.client
   await back()
   await tap(/Quiet Invites/)
@@ -192,6 +208,7 @@ try {
   page = ana.client
   await tap('Accept this time')
   await check('Confirmed for two')
+  await check('Coffee with @pat_runner · Pat')
   page = ben.client
   await check('Confirmed for two')
   await tap('Withdraw invite')

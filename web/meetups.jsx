@@ -193,7 +193,7 @@ export function Meetups({ data, room, modal, act, busy, open, switchRoom }) {
     return () => {
       ++serial.current
     }
-  }, [id, group?.meetups?.key, reload])
+  }, [id, group?.rosterKey, group?.meetups?.key, reload])
   useEffect(() => {
     const dialog = panel.current?.closest('dialog')
     if (dialog) dialog.scrollTop = 0
@@ -295,7 +295,9 @@ export function Meetups({ data, room, modal, act, busy, open, switchRoom }) {
       ) : hub ? (
         <>
           <div className="mt-topline">
-            <span>{view.members.length} members</span>
+            <span>
+              {view.members.length} {view.members.length === 1 ? 'member' : 'members'}
+            </span>
             {view.sample ? <span>Demo · Simulated replies</span> : <span>{view.zone}</span>}
           </div>
           {view.members.length < 2 && (
@@ -684,6 +686,12 @@ function Event({ event: e, view, busy, send, go }) {
   )
 }
 
+// Put the unique handle first so a long display name cannot conceal it in
+// the native phone picker. The stable member ID remains the invite target.
+function friendLabel(member) {
+  return member ? '@' + member.username + ' · ' + member.name : 'Former member'
+}
+
 function Quiet({ view, me, send, busy }) {
   const friends = view.members.filter((m) => m.id !== me.id)
   const [friend, setFriend] = useState(friends[0]?.id)
@@ -701,7 +709,7 @@ function Quiet({ view, me, send, busy }) {
       </Intro>
       {view.quiet.map((s) => {
         const match = s.match
-        const name = friends.find((m) => m.id === s.friend)?.name
+        const name = friendLabel(friends.find((m) => m.id === s.friend))
         return (
           <div key={s.id} className={'mt-box mt-match' + (match ? ' mutual' : '')}>
             <div className="mt-cap">
@@ -757,7 +765,7 @@ function Quiet({ view, me, send, busy }) {
           <select value={friend} onChange={(ev) => setFriend(ev.target.value)}>
             {friends.map((f) => (
               <option key={f.id} value={f.id}>
-                {f.name}
+                {friendLabel(f)}
               </option>
             ))}
           </select>
