@@ -1,0 +1,211 @@
+import { DatabaseSync } from 'node:sqlite'
+import { randomUUID, randomBytes, scrypt, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
+import { promisify } from 'node:util'
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+const derive = promisify(scrypt)
+export const hash = value => createHash('sha256').update(value).digest('hex')
+export const uid = () => randomUUID()
+export function check(ok, message = 'Group access required', status = 403) {
+  if (!ok) throw Object.assign(new Error(message), { publicStatus: status })
+}
+export function line(value, max=200) {
+  check(typeof value === 'string' && value.trim().length && value.length <= max && !value.includes('\0'), 'Please check the text and length.', 400)
+  return value.trim()
+}
+const day = 86400000
+
+export class Ledger {
+  #key
+  #db
+  constructor(directory) {
+    mkdirSync(directory,{recursive:true, mode:0o700})
+    const path = join(directory,'local.key')
+    if (!existsSync(path)) writeFileSync(path, randomBytes(32), {flag:'wx',mode:0o600})
+    this.#key = readFileSync(path)
+    this.#db = new DatabaseSync(join(directory,'rally.db'))
+    this.#db.exec(`
+      PRAGMA journal_mode=WAL;
+      PRAGMA busy_timeout=3000;
+      CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, verifier BLOB);
+      CREATE TABLE IF NOT EXISTS tickets(proof TEXT PRIMARY KEY, person TEXT, until INTEGER);
+      CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, creator TEXT, agent TEXT UNIQUE, revision INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS roster(room TEXT, person TEXT, calendar INTEGER DEFAULT 0, limits TEXT, share TEXT, PRIMARY KEY(room,person));
+      CREATE TABLE IF NOT EXISTS passes(digest TEXT PRIMARY KEY, kind TEXT, room TEXT, issuedBy TEXT, expiry INTEGER);
+      CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY, platform TEXT, chat TEXT, room TEXT, title TEXT, history TEXT, UNIQUE(platform,chat));
+      CREATE TABLE IF NOT EXISTS posts(seq INTEGER PRIMARY KEY, room TEXT, recipient TEXT, id TEXT UNIQUE, body TEXT, onceKey TEXT UNIQUE);
+      CREATE INDEX IF NOT EXISTS room_stream ON posts(room,recipient,seq);
+      CREATE TABLE IF NOT EXISTS uploads(room TEXT, id TEXT PRIMARY KEY, bytes BLOB);
+      CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, room TEXT, kind TEXT, text TEXT, done INTEGER, source TEXT);
+      CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, room TEXT, revision INTEGER, detail TEXT);
+      CREATE TABLE IF NOT EXISTS ballots(proposal TEXT, person TEXT, yes INTEGER, PRIMARY KEY(proposal,person));
+      CREATE TABLE IF NOT EXISTS logbook(room TEXT, at INTEGER, title TEXT, detail TEXT, image TEXT);
+    `)
+  }
+  close(){ this.#db.close() }
+  one(sql,...values){ return this.#db.prepare(sql).get(...values) }
+  rows(sql,...values){ return this.#db.prepare(sql).all(...values) }
+  run(sql,...values){ return this.#db.prepare(sql).run(...values) }
+  transaction(fn) {
+    this.#db.exec('BEGIN IMMEDIATE')
+    try {const value=fn(); this.#db.exec('COMMIT'); return value}
+    catch (error) {this.#db.exec('ROLLBACK');throw error}
+  }
+  // Authenticate the recipient and room alongside each encrypted record.
+  seal(audience,data) {
+    const iv=randomBytes(12), enc=createCipheriv('aes-256-gcm',this.#key,iv)
+    enc.setAAD(Buffer.from(audience))
+    const bytes=Buffer.concat([enc.update(JSON.stringify(data)),enc.final()])
+    return Buffer.concat([iv,enc.getAuthTag(),bytes]).toString('base64')
+  }
+  open(audience,body) {
+    const buf=Buffer.from(body,'base64')
+    const dec=createDecipheriv('aes-256-gcm',this.#key,buf.subarray(0,12))
+    dec.setAAD(Buffer.from(audience))
+    dec.setAuthTag(buf.subarray(12,28))
+    return JSON.parse(Buffer.concat([dec.update(buf.subarray(28)),dec.final()]).toString())
+  }
+  async authenticate(body,signup) {
+    const email=line(body.email,254).toLowerCase()
+    const pass=body.password
+    check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && typeof pass==='string' && pass.length>=8 && pass.length<=256,'Use a valid email and at least eight password characters.',400)
+    const existing=this.one('SELECT * FROM people WHERE email=?',email)
+    const salt=existing?.salt || randomBytes(18).toString('hex')
+    const key=await derive(pass,salt,64)
+    const id=signup ? uid() : existing?.id
+    if(signup) {
+      const name=line(body.name,48)
+      check(!/[\p{C}]/u.test(name),'Invalid name.',400)
+      check(this.run('INSERT OR IGNORE INTO people VALUES(?,?,?,?,?)',id,name,email,salt,key).changes,'This account exists. Sign in instead.',409)
+    } else check(existing && timingSafeEqual(existing.verifier,key),'Email or password incorrect.',401)
+    const token=randomBytes(32).toString('base64url')
+    this.run('DELETE FROM tickets WHERE until<?',Date.now())
+    this.run('INSERT INTO tickets VALUES(?,?,?)',hash(token),id,Date.now()+7*day)
+    return token
+  }
+  who(token) {
+    return this.one('SELECT id,name,email FROM tickets JOIN people ON person=id WHERE proof=? AND until>?',hash(token),Date.now()) || null
+  }
+  signOut(token){this.run('DELETE FROM tickets WHERE proof=?',hash(token))}
+  create(person,name) {
+    const id=uid()
+    const counts=[0,0,0,0,0,0]
+    for(const g of this.groups(person)) counts[g.avatar]++
+    this.transaction(()=>{
+      this.run('INSERT INTO rooms(id,name,avatar,creator,agent) VALUES(?,?,?,?,?)',id,line(name,60),counts.indexOf(Math.min(...counts)),person,uid())
+      this.run('INSERT INTO roster(room,person) VALUES(?,?)',id,person)
+    })
+    return id
+  }
+  groups(person){
+    return this.rows('SELECT id,name,avatar,creator FROM rooms JOIN roster ON rooms.id=room WHERE person=? ORDER BY rooms.rowid DESC',person)
+      .map(({creator,...g})=>({...g,admin:creator===person}))
+  }
+  require(person,room,admin=false) {
+    const found=this.one('SELECT r.*,m.calendar FROM rooms r JOIN roster m ON r.id=m.room WHERE r.id=? AND m.person=?',room,person)
+    check(found && (!admin || found.creator===person))
+    return found
+  }
+  bump(room){this.run('UPDATE rooms SET revision=revision+1 WHERE id=?',room)}
+  code(person,room,kind){
+    this.require(person,room,kind!=='member')
+    const token=randomBytes(6).toString('hex').toUpperCase()
+    this.run('DELETE FROM passes WHERE expiry<=?',Date.now())
+    this.run('INSERT INTO passes VALUES(?,?,?,?,?)',hash(token),kind,room,person,Date.now()+(kind==='member'?day:600000))
+    return token
+  }
+  claim(code,kind){
+    const row=this.one('DELETE FROM passes WHERE digest=? AND kind=? AND expiry>? RETURNING room,issuedBy',hash(line(code,24).toUpperCase()),kind,Date.now())
+    check(row,'Code expired or invalid.',400)
+    this.require(row.issuedBy,row.room,kind!=='member')
+    return row.room
+  }
+  join(person,code){
+    return this.transaction(()=>{
+      const room=this.claim(code,'member')
+      if(this.run('INSERT OR IGNORE INTO roster(room,person) VALUES(?,?)',room,person).changes) this.bump(room)
+      return room
+    })
+  }
+  feed(platform,chat){
+    return this.one('SELECT * FROM feeds WHERE platform=? AND chat=?',platform,String(chat))
+  }
+  pair({platform,chat,code,title,history}){
+    if(!['telegram','discord','whatsapp'].includes(platform) || !chat || this.feed(platform,chat)) return null
+    try {
+      return this.transaction(()=>{
+        const room=this.claim(code,platform)
+        this.run('INSERT INTO feeds VALUES(?,?,?,?,?,?)',uid(),platform,String(chat),room,String(title||platform),String(history||'Earlier messages unavailable.'))
+        return room
+      })
+    } catch {return null}
+  }
+  unpair(person,room,id){
+    this.require(person,room,true)
+    const feed=this.one('DELETE FROM feeds WHERE id=? AND room=? RETURNING platform',id,room)
+    check(feed,'Chat unavailable.',404)
+    this.run('DELETE FROM passes WHERE room=? AND kind=?',room,feed.platform)
+  }
+  prefs(person,room,field,...write){
+    this.require(person,room)
+    check(['limits','share'].includes(field))
+    const label=JSON.stringify([field,person,room])
+    if(write.length){
+      this.run('UPDATE roster SET '+field+'=? WHERE person=? AND room=?',write[0]?this.seal(label,write[0]):null,person,room)
+      if(field==='limits')this.bump(room)
+      return
+    }
+    const value=this.one('SELECT '+field+' AS data FROM roster WHERE person=? AND room=?',person,room).data
+    return value?this.open(label,value):undefined
+  }
+  consent(person,room,enabled){
+    const current=this.require(person,room).calendar
+    if(Boolean(current)!==enabled){
+      this.run('UPDATE roster SET calendar=? WHERE person=? AND room=?',Number(enabled),person,room)
+      this.bump(room)
+    }
+  }
+  write(room,recipient,fields,key=null) {
+    const post={id:uid(),time:Date.now(),platform:'web',bot:false,...fields}
+    const data=recipient?this.seal(room+recipient+post.id,post):JSON.stringify(post)
+    const changed=this.run('INSERT OR IGNORE INTO posts(room,recipient,id,body,onceKey) VALUES(?,?,?,?,?)',room,recipient,post.id,data,key).changes
+    return changed ? post : null
+  }
+  stream(person,room,privateView=false,limit=250) {
+    this.require(person,room)
+    const dest=privateView?person:''
+    return this.rows('SELECT id,body FROM posts WHERE room=? AND recipient=? ORDER BY seq DESC LIMIT ?',room,dest,limit)
+      .reverse().map(({id,body})=>dest?this.open(room+dest+id,body):JSON.parse(body))
+  }
+  collection(person,room,kind){
+    this.require(person,room)
+    return this.rows('SELECT id,text,done,source FROM artifacts WHERE room=? AND kind=? ORDER BY rowid',room,kind)
+      .map(item=>({...item,source:JSON.parse(item.source),done:!!item.done}))
+  }
+  members(room){return this.rows('SELECT id,name,calendar FROM roster JOIN people ON id=person WHERE room=? ORDER BY roster.rowid',room)}
+  proposal(person,room){
+    const current=this.require(person,room)
+    const latest=this.one('SELECT * FROM proposals WHERE room=? ORDER BY rowid DESC LIMIT 1',room)
+    if(!latest) return
+    const plan=JSON.parse(latest.detail)
+    const members=this.members(room)
+    const expired=latest.revision!==current.revision || (plan.start && Date.parse(plan.date+'T'+plan.start+':00')<=Date.now())
+    const answers=expired?[]:this.rows('SELECT person,yes FROM ballots WHERE proposal=?',latest.id)
+    const pending=members.filter(m=>!answers.some(a=>a.person===m.id))
+    const status=expired?'stale':!plan.start||!plan.verified?'conflict':answers.some(a=>!a.yes)?'declined':pending.length?'pending':'approved'
+    return {...plan,status,canVote:status==='pending'&&pending.some(m=>m.id===person),
+      waiting:status==='pending'?pending.map(m=>m.name):[],
+      votes:answers.map(a=>({name:members.find(m=>m.id===a.person).name,yes:!!a.yes}))}
+  }
+  vote(person,room,id,yes){
+    const plan=this.proposal(person,room)
+    check(plan?.id===id && plan.canVote && typeof yes==='boolean','Review the active proposal before voting.',409)
+    this.run('INSERT INTO ballots VALUES(?,?,?)',id,person,Number(yes))
+  }
+  activity(room,{at,title,detail,image}){
+    if(image)this.run('UPDATE logbook SET image=NULL WHERE room=?',room)
+    this.run('INSERT INTO logbook VALUES(?,?,?,?,?)',room,at||Date.now(),title,detail||'',image||null)
+    this.run('DELETE FROM logbook WHERE room=? AND rowid NOT IN (SELECT rowid FROM logbook WHERE room=? ORDER BY rowid DESC LIMIT 12)',room,room)
+  }
+}
