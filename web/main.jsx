@@ -468,7 +468,8 @@ function Chat({
     setText(tag ? str.slice(tag[0].length) : str)
   }
   function draft(str) {
-    edit(str)
+    if (!direct) setTagged(true)
+    setText(str)
     composer.current?.focus()
   }
   useLayoutEffect(() => {
@@ -539,9 +540,9 @@ function Chat({
       (m) => m.bot && r.review.request && m.reviewOf === r.review.request,
       <TaskReview key={r.review.id} value={r.review} act={act} busy={busy} jump={jump} />,
     )
-  const starter = direct
-    ? ['What did I miss?', 'Summarize my connected apps', 'Tell everyone I can make 7']
-    : ['@Rally add task ', '@Rally choose: ', '@Rally find 30 minutes tomorrow']
+  const freshGroup = !direct && messages.every((m) => m.sample)
+  const sampleSprint = !direct && r.tasks.some((task) => task.source?.sample)
+  const emptyDraft = !text && !files.length && !replyTo
   return (
     <div className={'conversation' + (direct ? ' direct' : '')}>
       {direct && (
@@ -672,24 +673,39 @@ function Chat({
           </button>
         )}
         <div className="compose-inner">
-          {!direct && tagged && !text && !files.length ? (
+          {!direct && (tagged || freshGroup) && emptyDraft && (
             <div className="quick" aria-label="Group shortcuts">
-              <button onClick={() => draft('Extract action items')}>Extract tasks</button>
-              <button onClick={() => draft('Choose Weekend activity: Day trip | Workshop | Movie')}>
+              {sampleSprint && <button onClick={() => draft('Catch me up')}>Catch me up</button>}
+              <button onClick={() => draft('Choose Format: Slides | Live build | Video')}>
                 Private vote
               </button>
-              <button onClick={() => draft('Find 30 minutes tomorrow')}>Find a time</button>
+              {freshGroup ? (
+                <button onClick={() => draft('Add task Share the project link')}>Add a task</button>
+              ) : (
+                <button onClick={() => draft('Extract action items')}>Extract tasks</button>
+              )}
+              {!sampleSprint && (
+                <button onClick={() => draft('Find 30 minutes tomorrow')}>Find a time</button>
+              )}
             </div>
-          ) : (
-            !messages.length && (
-              <div className="quick">
-                {starter.map((str) => (
+          )}
+          {direct && !messages.length && emptyDraft && (
+            <div className="quick">
+              {['What did I miss?', 'Summarize my connected apps', 'Tell everyone I can make 7'].map(
+                (str) => (
                   <button key={str} onClick={() => draft(str)}>
-                    <Rich text={str} variant={r.avatar} />
+                    {str}
                   </button>
-                ))}
-              </div>
-            )
+                ),
+              )}
+            </div>
+          )}
+          {!direct && tagged && r.members.length === 1 && /^choose\b/i.test(text) && (
+            <div className="quick">
+              <button onClick={() => open('invite')}>
+                <UserPlus /> Invite someone to vote with you
+              </button>
+            </div>
           )}
           {replyTo && <Quote post={replyTo} cancel={() => setReplyTo(null)} jump={jump} />}
           <form
@@ -1698,6 +1714,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
               <button className="outline" onClick={() => open('join')}>
                 Join with invite
               </button>
+              {data.demo && !data.groups.length && (
+                <button className="demo-link" disabled={!!busy} onClick={() => act('startSprint')}>
+                  <FlaskConical /> Try a sample sprint <ChevronRight />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1794,6 +1815,8 @@ function App() {
     }
   }, [])
   async function act(action, fields = {}, silent = false) {
+    const sprint = action === 'startSprint'
+    if (sprint && (!data.demo || data.groups.length || current.current)) return
     if (!silent && writing.current) return
     if (!silent) {
       writing.current = true
@@ -1808,16 +1831,28 @@ function App() {
     const uid = data.me.id,
       id = data.room?.id
     try {
-      const result = await request(action, { ...fields, actor: uid, room: id })
+      const result = sprint
+        ? await request('create', { name: 'Sample sprint', actor: uid })
+        : await request(action, { ...fields, actor: uid, room: id })
       if (uid !== session.current) return
       if (action === 'logout') {
         current.current = ''
         history.replaceState(null, '', location.pathname)
         setData({ me: null })
       }
-      if (action === 'create' || action === 'join') {
+      if (sprint || action === 'create' || action === 'join') {
+        if (!result.room) throw new Error('Could not open the group.')
         current.current = result.room
         history.replaceState(null, '', roomUrl(result.room))
+      }
+      if (sprint) {
+        // Only seed the ID returned by this creation, even if a refresh or tab switch changes selection.
+        try {
+          await request('sample', { actor: uid, room: result.room, step: 'sprint' })
+        } catch (err) {
+          if (uid === session.current) setError(err.message)
+        }
+        if (uid !== session.current) return
       }
       if (!silent) await refresh()
       return result

@@ -8,7 +8,7 @@ import { application } from '../service/http.mjs'
 const wk = process.argv.includes('--webkit')
 const remote = process.argv.find((arg) => arg.startsWith('--url='))?.slice(6)
 if (remote !== undefined) assert.equal(new URL(remote).href, 'https://rally.empyre.site/')
-const destinations = ['memory', 'example', 'example', 'integrations', 'computer']
+const destinations = ['memory', 'example', 'vote', 'integrations', 'computer']
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 
 async function exercise(browser, url, mobile) {
@@ -80,7 +80,29 @@ async function exercise(browser, url, mobile) {
   }
 
   try {
-    await page.goto(url)
+    await page.goto(url + '#vote')
+    const vote = landing.locator('#vote')
+    const outcome = vote.locator('.vote-public')
+    const slides = vote.getByRole('checkbox', { name: 'Slides' })
+    const live = vote.getByRole('checkbox', { name: 'Live build' })
+    await outcome.getByText('Slides', { exact: true }).waitFor()
+    await page.waitForFunction(() => {
+      const box = document.querySelector('#vote h2').getBoundingClientRect()
+      return box.bottom > 0 && box.top < innerHeight
+    })
+    await activate(slides)
+    await outcome.getByText('Live build', { exact: true }).waitFor()
+    assert.doesNotMatch(await outcome.innerText(), /Slides|Video|private|ballot/i)
+    await activate(live)
+    await outcome.getByText('No overlap').waitFor()
+    assert.doesNotMatch(await outcome.innerText(), /Slides|Live build|Video/i)
+    assert.equal(await outcome.locator('.bot').count(), 1)
+    await checkLayout('private vote conflict')
+    await button(vote, 'Reset ballot').press('Enter')
+    assert.equal(await slides.getAttribute('aria-checked'), 'true')
+    assert.equal(await live.getAttribute('aria-checked'), 'true')
+    await outcome.getByText('Slides', { exact: true }).waitFor()
+    await landing.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }))
     await bots.first().waitFor()
     assert.equal(await bots.count(), 5)
     await selected(null)

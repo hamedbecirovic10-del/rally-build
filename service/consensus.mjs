@@ -1,3 +1,4 @@
+import { commonChoice } from './common-choice.mjs'
 import { check, hash, uid } from './ledger-core.mjs'
 
 const tag = /(?:^|\s)@rally(?=[\s,.!?:]|$)/i
@@ -36,21 +37,6 @@ function encode({ acceptable, favorite = null }, options) {
   )
   return options.map((_, i) => (favorite === i ? '2' : acceptable.includes(i) ? '1' : '0')).join('')
 }
-function best(ballots) {
-  // A single veto rules out a choice. Ties keep the original option order.
-  let winner = null,
-    score = -1
-  for (let i = 0; i < ballots[0].length; i++) {
-    if (ballots.some((code) => code[i] === '0')) continue
-    const favorites = ballots.filter((code) => code[i] === '2').length
-    if (favorites > score) {
-      score = favorites
-      winner = i
-    }
-  }
-  return winner
-}
-
 export function createConsensus(db) {
   // Separate preferences from scheduling limits and ordinary approval votes.
   // Never send a ballot to chat, group memory, activity or a model.
@@ -145,7 +131,7 @@ export function createConsensus(db) {
         const ballots = members.map((member) =>
           db.open(audience(room, round, member), preference(member, room)),
         )
-        round.winner = best(ballots)
+        round.winner = commonChoice(ballots)
         round.status = round.winner === null ? 'conflict' : 'matched'
       }
       save(room, round)

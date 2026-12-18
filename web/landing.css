@@ -391,6 +391,125 @@
   padding: clamp(84px, 9vw, 138px) 44px;
   outline: none;
 }
+.vote-example {
+  min-height: min(100svh, 1100px);
+  --accent: #ffab89;
+}
+.landing .vote-start,
+.vote-note button,
+.vote-note,
+.vote-options button,
+.vote-outcome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.landing .vote-start {
+  color: var(--accent);
+  margin-top: 16px;
+  min-height: 44px;
+  font-weight: 550;
+}
+.vote-options {
+  margin: 16px 0 22px;
+  display: grid;
+  gap: 4px;
+}
+.vote-options button {
+  justify-content: flex-start;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 11px;
+  background: #ffffff05;
+  color: var(--muted);
+  gap: 12px;
+}
+.vote-options button[aria-checked='true'] {
+  background: #ff935c12;
+  color: var(--ink);
+}
+.vote-options button span {
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffffff4d;
+  border-radius: 6px;
+}
+.vote-options [aria-checked='true'] span {
+  background: var(--accent);
+  color: #381505;
+  border-color: transparent;
+}
+.vote-public {
+  border-top: 1px dashed #ffffff30;
+  padding-top: 22px;
+}
+.vote-outcome {
+  border-radius: 14px;
+  background: #24232c;
+  margin-top: 14px;
+  padding: 18px;
+  gap: 16px;
+}
+.vote-outcome .bot {
+  flex-shrink: 0;
+}
+.vote-outcome h3 {
+  font-size: 24px;
+  font-weight: 580;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+.vote-outcome p {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #c8c6cf;
+}
+.vote-note {
+  justify-content: space-between;
+  margin: 8px 0 -10px;
+}
+.vote-note button {
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 44px;
+  gap: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .vote-options button:hover {
+    background: #ff935c22;
+  }
+  .vote-start:hover,
+  .vote-note button:hover {
+    color: white;
+  }
+}
+@media (max-width: 760px) {
+  .story.vote-example {
+    justify-content: center;
+    padding-top: 28px;
+    padding-bottom: 36px;
+    gap: 16px;
+  }
+  .vote-example .story-label {
+    margin-bottom: 10px;
+  }
+  .landing .vote-start {
+    margin-top: 4px;
+  }
+  .vote-outcome {
+    padding: 14px;
+    gap: 12px;
+  }
+  .vote-options {
+    margin: 10px 0 14px;
+  }
+  .vote-public {
+    padding-top: 16px;
+  }
+}
+
 .story + .story {
   border-top: 1px solid #ffffff12;
 }

@@ -166,7 +166,12 @@ test('hosted SQLite persists private consensus and resolves ties in option order
   `
   const modules = [
     { type: 'ESModule', path: 'stub.mjs', contents: script },
-    ...['cloud/ledger.mjs', 'service/ledger-core.mjs', 'service/consensus.mjs'].map((path) => ({
+    ...[
+      'cloud/ledger.mjs',
+      'service/ledger-core.mjs',
+      'service/consensus.mjs',
+      'service/common-choice.mjs',
+    ].map((path) => ({
       type: 'ESModule',
       path,
       contents: readFileSync(new URL('../' + path, import.meta.url), 'utf8'),
@@ -217,9 +222,23 @@ test('workspace keeps ballots out of model context and shares just the finished 
   app.consensus.vote('a', room, { id, acceptable: [1, 2], favorite: 2 })
   assert.equal(app.state({ id: 'b', name: 'Sam' }, room).room.consensus.mine, null)
   await send('@Rally outline the current project')
-  assert.equal(prompts[0].groupChoice, undefined)
+  assert.deepEqual(prompts[0].groupChoice, { question: 'Demo', status: 'open' })
   app.consensus.vote('b', room, { id, acceptable: [0, 1] })
   await send('@Rally outline the project again')
-  assert.deepEqual(prompts[1].groupChoice, { question: 'Demo', result: 'Video' })
+  assert.deepEqual(prompts[1].groupChoice, { question: 'Demo', status: 'matched', result: 'Video' })
+  db.join('c', db.code('a', room, 'member'))
+  await send('@Rally catch me up')
+  assert.deepEqual(prompts.at(-1).groupChoice, { question: 'Demo', status: 'stale' })
+  await send('@Rally choose Format: Pitch | Video')
+  const next = app.state(me, room).room.consensus
+  for (const [member, option] of [
+    ['a', 0],
+    ['b', 1],
+    ['c', 1],
+  ]) {
+    app.consensus.vote(member, room, { id: next.id, acceptable: [option] })
+  }
+  await send('@Rally brief me')
+  assert.deepEqual(prompts.at(-1).groupChoice, { question: 'Format', status: 'conflict' })
   assert.doesNotMatch(JSON.stringify(prompts), /"(?:acceptable|favorite|roster|winner|ballots)":/)
 })

@@ -9,9 +9,11 @@ import {
   LockKeyhole,
   RotateCcw,
   Terminal,
+  Users,
 } from 'lucide-react'
 import { Bot, Portrait, agentPalette } from './avatars'
 import { Camp, RollCall } from './Camp'
+import { commonChoice } from '../service/common-choice.mjs'
 import './landing.css'
 
 const arrivals = ['18:00', '18:30', '19:30']
@@ -44,6 +46,81 @@ function Label({ variant, children, done = false }) {
 
 function Logo({ slug }) {
   return <img alt="" width="34" height="34" loading="lazy" src={'/assets/logos/' + slug + '.png'} />
+}
+
+const formats = ['Slides', 'Live build', 'Video']
+
+function VoteExample({ enter }) {
+  const [mine, setMine] = useState(formats)
+  const toggle = (format) =>
+    setMine((current) =>
+      current.includes(format) ? current.filter((item) => item !== format) : [...current, format],
+    )
+  // Both teammates prefer slides and can also do a live build.
+  const ballot = formats.map((format) => (mine.includes(format) ? '1' : '0')).join('')
+  const winner = commonChoice(['210', '210', ballot])
+  return (
+    <section className="story vote-example" id="vote" aria-labelledby="vote-title" tabIndex={-1}>
+      <div className="story-copy">
+        <Label variant={0}>Private vote · Sample team</Label>
+        <h2 id="vote-title">
+          Say no <em>in private.</em>
+        </h2>
+        <p>
+          Two teammates prefer slides. You won’t have time to make them. Uncheck Slides to see how Rally finds
+          a format everyone accepts.
+        </p>
+        <button className="vote-start" onClick={() => enter(true)}>
+          Create your group <ArrowRight size={17} />
+        </button>
+      </div>
+      <div className="story-pane vote-pane">
+        <header>
+          <LockKeyhole size={17} />
+          Your ballot <span>Private</span>
+        </header>
+        <div className="vote-options" role="group" aria-label="Acceptable pitch formats">
+          {formats.map((format) => (
+            <button
+              type="button"
+              role="checkbox"
+              key={format}
+              aria-checked={mine.includes(format)}
+              onClick={() => toggle(format)}
+            >
+              <span>{mine.includes(format) && <Check size={14} strokeWidth={3} />}</span>
+              {format}
+            </button>
+          ))}
+        </div>
+        <div className="vote-public">
+          <header>
+            <Users size={17} /> Group chat <span>3 of 3 voted</span>
+          </header>
+          <div className="vote-outcome" aria-live="polite" aria-atomic="true">
+            <Bot size={46} mood={winner === null ? 'approval' : 'success'} />
+            <div className="story-change" key={winner ?? 'none'}>
+              <h3>{winner === null ? 'No overlap' : formats[winner]}</h3>
+              <p>{winner === null ? 'Let’s try another format.' : 'Everyone can do this format.'}</p>
+            </div>
+          </div>
+        </div>
+        <div className="vote-note">
+          <small>
+            {winner === null
+              ? 'Select Live build to find a match.'
+              : winner === 1
+                ? 'Uncheck Live build to try a conflict.'
+                : 'Each change runs a new sample vote.'}
+          </small>
+          <button onClick={() => setMine(formats)} aria-label="Reset ballot">
+            <RotateCcw size={15} />
+            Reset
+          </button>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 function Dinner() {
@@ -386,8 +463,12 @@ export function Landing({ enter }) {
   useEffect(() => {
     const root = scroll.current
     const chapter = location.hash.slice(1)
-    if (['example', 'memory', 'integrations', 'computer'].includes(chapter)) {
-      document.getElementById(chapter)?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    if (['vote', 'example', 'memory', 'integrations', 'computer'].includes(chapter)) {
+      const section = document.getElementById(chapter)
+      section?.scrollIntoView({
+        block: section.offsetHeight > root.clientHeight ? 'start' : 'center',
+        behavior: 'instant',
+      })
     }
     if (!window.IntersectionObserver) return
     const reveal = new IntersectionObserver(
@@ -427,7 +508,7 @@ export function Landing({ enter }) {
             Rally
           </div>
           <nav aria-label="Explore Rally">
-            <button onClick={() => go('example')}>How it works</button>
+            <button onClick={() => go('vote')}>How it works</button>
             <button onClick={() => go('memory')}>Memory</button>
             <button onClick={() => go('integrations')}>Apps</button>
             <button onClick={() => go('computer')}>Computer</button>
@@ -446,13 +527,14 @@ export function Landing({ enter }) {
           </p>
           <div>
             <Start enter={enter} />
-            <button className="landing-try" onClick={() => go('example')}>
+            <button className="landing-try" onClick={() => go('vote')}>
               Try a sample <ArrowDown />
             </button>
           </div>
         </div>
         <Camp go={go} />
       </section>
+      <VoteExample enter={enter} />
       <Dinner />
       <Sprint />
       <AppsExample />

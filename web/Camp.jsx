@@ -147,7 +147,7 @@ function paint(canvas, night) {
 const crew = [
   [2, 'Sprout', 'Who’s recording the demo?', 'See the checklist', 'memory'],
   [1, 'Echo', 'Your limits stay with me.', 'Set a private limit', 'example'],
-  [0, 'Rally', 'Dinner for the whole crew?', 'Find a time', 'example'],
+  [0, 'Rally', 'Slides or a live build?', 'Try a private vote', 'vote'],
   [4, 'Pip', 'You get the final say.', 'Review a draft', 'integrations'],
   [3, 'Orbit', 'Want to see my screen?', 'Explore a computer', 'computer'],
 ]
