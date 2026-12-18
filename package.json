@@ -1,0 +1,25 @@
+{
+  "name": "rally-room",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build web --outDir ../dist --emptyOutDir",
+    "start": "node --env-file-if-exists=.env.rally service/start.mjs",
+    "stop": "node --env-file-if-exists=.env.rally service/start.mjs stop",
+    "reset": "node --env-file-if-exists=.env.rally service/start.mjs reset",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "ipaddr.js": "^2.5.0",
+    "lucide-react": "^1.94.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.4"
+  }
+}
