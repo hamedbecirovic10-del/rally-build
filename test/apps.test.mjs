@@ -22,13 +22,13 @@ const calendar = (body, busy = []) => ({
   },
 })
 
-function setup(handler, consent = () => true) {
+function setup(handler, allowed = () => true) {
   const calls = []
   const apps = createApps({
     guard: (person, room) => {
-      if (person !== 'me' || room !== 'group') throw new Error('Membership required')
+      if (!allowed(person, room) || person !== 'me' || room !== 'group')
+        throw new Error('Membership required')
     },
-    consent,
     env: { COMPOSIO_API_KEY: 'test-only' },
     transport: async (target, options) => {
       const url = new URL(target)
@@ -49,7 +49,7 @@ function setup(handler, consent = () => true) {
 }
 
 test('disabled configuration never makes requests', async () => {
-  const app = createApps({ env: {}, transport: assert.fail, guard: () => {}, consent: () => true })
+  const app = createApps({ env: {}, transport: assert.fail, guard: () => {} })
   assert.deepEqual(await app.manage('me', { action: 'catalog' }), { configured: false, items: [] })
   assert.deepEqual(await app.manage('me', { action: 'connections' }), { configured: false, accounts: [] })
   await assert.rejects(app.manage('me', { action: 'connect', slug: 'gmail' }), /disabled/)
@@ -71,9 +71,11 @@ test('catalog follows cursors, strips connection metadata and binds OAuth to the
     { slug: kit, name: 'Google Calendar', connectable: true },
     { slug: 'public', name: 'Public', connectable: false },
   ])
-  assert.equal(calls[2].query.get('cursor'), 'page+=1')
+  assert.equal(calls[1].query.get('cursor'), 'page+=1')
   await manage('me', { action: 'catalog' })
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].path, '/toolkits')
+  assert.equal(calls[0].query.get('limit'), '1000')
   const result = await manage('me', {
     action: 'connect',
     slug: kit,
@@ -81,8 +83,7 @@ test('catalog follows cursors, strips connection metadata and binds OAuth to the
     callback_url: 'https://evil.org',
   })
   assert.deepEqual(result, { configured: true, redirect: 'https://connect.composio.dev/link/test' })
-  assert.equal(calls[3].body.user_id, calls[0].body.user_id)
-  assert.match(calls[3].body.user_id, /^rally_[a-f0-9]{64}$/)
+  assert.match(calls[2].body.user_id, /^rally_[a-f0-9]{64}$/)
   assert.deepEqual(calls.at(-1).body, { toolkit: kit })
   assert.ok(calls.every((call) => call.host === 'backend.composio.dev' && call.redirect === 'error'))
   await assert.rejects(manage('me', { action: 'connect', slug: '../../users' }))
@@ -141,7 +142,7 @@ test('calendar checks only proposed windows and returns booleans in proposal ord
   await assert.rejects(free('me', 'group', [{ start: next.start, end: one.start }]))
 })
 
-test('opt-in is enforced before access and rechecked while results are in flight', async () => {
+test('membership is enforced before access and rechecked while results are in flight', async () => {
   let allowed = false
   const { free, calls } = setup(
     ({ query, body }) => {
@@ -151,11 +152,11 @@ test('opt-in is enforced before access and rechecked while results are in flight
     },
     (person, room) => person === 'me' && room === 'group' && allowed,
   )
-  await assert.rejects(free('me', 'group', [one]), /off/)
+  await assert.rejects(free('me', 'group', [one]), /Membership/)
   await assert.rejects(free('me', 'other', [one]), /Membership/)
   assert.equal(calls.length, 0)
   allowed = true
-  await assert.rejects(free('me', 'group', [one]), /off/)
+  await assert.rejects(free('me', 'group', [one]), /Membership/)
   assert.equal(calls.length, 2)
 })
 

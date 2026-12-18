@@ -3,7 +3,7 @@ import { personal, shared, explicit, choose, clock, proposal } from './choices.m
 import { brain } from './reasoning.mjs'
 import { createBrowser, MENU_URL } from './browser.mjs'
 import { createApps } from './apps.mjs'
-import { whatsappStatus } from './channels.mjs'
+import { whatsappStatus, linqStatus } from './channels.mjs'
 
 const examples = {
   link: ['Hamed', 'telegram', MENU_URL],
@@ -14,7 +14,6 @@ const examples = {
 const messageLink = (text) => text.match(/https:\/\/[^\s<>"\]]+/i)?.[0].replace(/[,.!)]+$/, '')
 const tag = /(?:^|\s)@rally(?=[\s,.!?:]|$)/i
 const privateCount = /unread (?:gmail|email)|github issues|issues i (?:opened|created)/i
-const localOnly = (text) => privateCount.test(text) || Object.keys(personal(text)).length > 0
 const summarize = (m) => ({
   by: m.author,
   body: m.text.slice(0, 1000),
@@ -29,7 +28,10 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
   const ai = brain(env, provider)
   const demo = env.RALLY_DEMO !== '0'
   const browser = createBrowser({ guard, env, activity: (room, event) => db.activity(room, event) })
-  const apps = createApps({ guard, env, transport: appTransport, consent: (p, r) => !!guard(p, r).calendar })
+  const apps = createApps({ guard, env, transport: appTransport })
+  const working = new Map()
+  const localOnly = (text) =>
+    privateCount.test(text) || !!apps.intent(text) || Object.keys(personal(text)).length > 0
 
   function state(me, selected) {
     const groups = me ? db.groups(me.id) : []
@@ -42,7 +44,8 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       room: {
         ...groups.find((g) => g.id === id),
         members: db.members(id).map(({ name, id, photo }) => ({ id, name, photo })),
-        calendar: !!info.calendar,
+        working: working.has(id),
+        linq: info.creator === me.id ? linqStatus(env) : undefined,
         whatsapp: info.creator === me.id ? whatsappStatus(env) : undefined,
         share: db.prefs(me.id, id, 'share'),
         messages: db.stream(me.id, id),
@@ -141,7 +144,7 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
     const rev = guard(user, room).revision
     const party = db
       .members(room)
-      .map(({ id, calendar }) => ({ id, calendar, limits: db.prefs(id, room, 'limits') }))
+      .map(({ id }) => ({ id, calendar: db.calendarLink(id), limits: db.prefs(id, room, 'limits') }))
     const [menu, hints] = await Promise.all([
       meeting
         ? {
@@ -162,7 +165,9 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       meeting ? { value: [], model: 'Local' } : ai.facts(rows),
     ])
     const constraints = shared(rows, hints.value)
-    const result = await choose(menu, constraints, party, (person, slots) => apps.free(person, room, slots))
+    const result = await choose(menu, constraints, party, (person, slots) =>
+      apps.free(person, room, slots, db.calendarLink(person)),
+    )
     const outcome = meeting ? 'No invite sent.' : 'Not booked.'
     const stale = () => rev !== guard(user, room).revision
     const retry = () =>
@@ -246,15 +251,25 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
       return reply(notes || 'No decisions recorded yet.')
     if (/^(?:show|list)?\s*(?:our |the )?(?:tasks|checklist)[.!?]?$/i.test(request))
       return reply(checklist || 'Nothing on the checklist yet.')
-    if (priv && privateCount.test(request)) {
-      const mail = /unread/i.test(request)
-      const n = await apps.count(person, room, mail ? 'gmail' : 'github').catch(() => null)
-      return reply(
-        n == null
-          ? 'Check the connection in My apps.'
-          : (mail ? 'Unread inbox messages · ' : 'Open issues you authored · ') + n,
-        { control: true },
-      )
+    const lookup = apps.intent(request)
+    if (privateCount.test(request) || lookup) {
+      // An external channel identity never stands in for the room owner.
+      if (external) return reply('Ask in your private Rally chat to check a personal app.')
+      let result
+      try {
+        if (lookup) result = await apps.lookup(person, room, lookup, ai.selectRead)
+        else {
+          const mail = /unread/i.test(request)
+          const n = await apps.count(person, room, mail ? 'gmail' : 'github')
+          result = (mail ? 'Unread inbox messages · ' : 'Open issues you authored · ') + n
+        }
+      } catch {
+        result = 'I couldn’t verify that lookup. Check the connection in Apps and try again.'
+      }
+      // Even if a group request asks for the result to be public, only a
+      // fixed acknowledgement may cross the member boundary.
+      answer(person, room, true, result, { control: true })
+      return priv ? result : reply('I answered in your private agent chat.')
     }
     const duration =
       /^find (\d{1,3}) min(?:ute)?s? tomorrow(?: for (?:(?:a|an|the) )?(.{1,100}?))?[.?!]?$/i.exec(request)
@@ -329,10 +344,17 @@ export function workspace(db, env = process.env, provider = fetch, appTransport 
   }
 
   async function safeReply(user, room, post, priv, external) {
+    if (!priv) working.set(room, (working.get(room) || 0) + 1)
     try {
       return await respond(user, room, post, priv, external)
     } catch {
       return answer(user, room, priv, 'I couldn’t verify those details. Please try again. Not booked.')
+    } finally {
+      if (!priv) {
+        const left = working.get(room) - 1
+        if (left) working.set(room, left)
+        else working.delete(room)
+      }
     }
   }
 

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { lookupIntent, liveNames, eligible, privateList } from './lookups.mjs'
+import { hash } from './ledger.mjs'
 
 const BASE = 'https://backend.composio.dev/api/v3.1'
 const LABELS = new Map([
@@ -14,7 +15,7 @@ const slug = (value) => typeof value === 'string' && /^[a-z0-9_][a-z0-9_-]{0,99}
 
 function owner(user) {
   if (typeof user !== 'string' || !user.trim()) throw new Error('Sign in to manage apps.')
-  return 'rally_' + createHash('sha256').update(user).digest('hex')
+  return 'rally_' + hash(user)
 }
 
 function unavailable() {
@@ -71,13 +72,20 @@ function summary(item) {
   return {
     slug: item.slug,
     name: LABELS.get(item.slug) || String(item.name || item.slug).slice(0, 100),
-    connectable: item.enabled !== false && !item.is_no_auth && !item.meta?.isNoAuth,
+    connectable:
+      item.enabled !== false &&
+      !item.no_auth &&
+      !item.is_no_auth &&
+      !item.meta?.isNoAuth &&
+      !item.deprecated?.is_deprecated,
   }
 }
 
-export function createApps({ guard, consent, env = process.env, transport = fetch }) {
+export function createApps({ guard, env = process.env, transport = fetch }) {
   const key = env.COMPOSIO_API_KEY?.trim()
-  const catalogCache = new Map()
+  let catalogCache
+  let directory = new Map()
+  let names
   const revoked = new Set()
 
   async function api(path, body, method = body ? 'POST' : 'GET') {
@@ -93,7 +101,8 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
       if (!result.ok) unavailable()
       if (result.status === 204) return {}
       const payload = await result.json()
-      if (!payload || payload.error || payload.success === false) unavailable()
+      if (!payload || payload.error || payload.success === false || payload.successful === false)
+        unavailable()
       return payload
     } catch {
       // Never pass through provider error bodies, OAuth URLs, user data or API keys.
@@ -110,7 +119,7 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
   async function pages(path, args, convert) {
     const output = []
     const seen = new Set()
-    const params = new URLSearchParams({ ...args, limit: 50 })
+    const params = new URLSearchParams({ limit: 50, ...args })
     do {
       const { items, next_cursor } = await api(path + '?' + params)
       if (!Array.isArray(items)) unavailable()
@@ -122,19 +131,19 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     } while (true)
   }
 
-  async function catalog(uid) {
-    // Cache only presentation fields, never session IDs or connection metadata.
-    const current = catalogCache.get(uid)
-    if (current?.expires > Date.now()) return current.items
-    if (catalogCache.size >= 100) catalogCache.delete(catalogCache.keys().next().value)
-    const items = session(uid).then((root) =>
-      pages(root + '/toolkits', {}, (item) => slug(item?.slug) && summary(item)),
-    )
-    catalogCache.set(uid, { expires: Date.now() + 600000, items })
+  // The project directory has no account state. A fresh member-scoped session
+  // checks availability again before an authorization link can be issued.
+  async function catalog() {
+    if (catalogCache?.expires > Date.now()) return catalogCache.items
+    const items = pages('/toolkits', { limit: 1000 }, (item) => slug(item?.slug) && summary(item))
+    catalogCache = { expires: Date.now() + 600000, items }
     try {
-      return await items
+      const result = await items
+      directory = new Map(result.map((item) => [item.slug, item.name]))
+      names = liveNames(result)
+      return result
     } catch (error) {
-      catalogCache.delete(uid)
+      catalogCache = undefined
       throw error
     }
   }
@@ -152,7 +161,7 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
         (entry.experimental?.account_type || 'PRIVATE') !== 'PRIVATE'
       )
         return
-      return { id: entry.id, slug: app, name: LABELS.get(app) || app }
+      return { id: entry.id, slug: app, name: LABELS.get(app) || directory.get(app) || app }
     })
   }
 
@@ -164,8 +173,9 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
       if (action === 'connections') return { configured: false, accounts: [] }
       throw new Error('App connections are disabled.')
     }
-    if (action === 'catalog') return { configured: true, items: await catalog(uid) }
-    if (action === 'connections') return { configured: true, accounts: await accounts(uid) }
+    if (action === 'catalog') return { configured: true, items: await catalog() }
+    if (action === 'connections')
+      return { configured: true, accounts: (await accounts(uid)).filter((item) => !revoked.has(item.id)) }
     if (action === 'connect' && slug(body.slug)) {
       const root = await session(uid)
       const { items } = await api(root + '/toolkits?toolkits=' + body.slug)
@@ -187,30 +197,38 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
       const target = owned.find((item) => item.id === body.accountId)
       if (!target) unavailable()
       revoked.add(target.id)
-      await api('/connected_accounts/' + target.id, undefined, 'DELETE')
+      try {
+        await api('/connected_accounts/' + target.id, undefined, 'DELETE')
+      } catch (error) {
+        revoked.delete(target.id)
+        throw error
+      }
       return {
         configured: true,
         disconnected: target.slug,
-        accounts: owned.filter((item) => item.id !== target.id),
+        accounts: owned.filter((item) => !revoked.has(item.id)),
       }
     }
     throw new Error('Invalid app request.')
   }
 
   // Account IDs are resolved server-side from current ownership, never accepted from an agent.
-  async function reader(user, room, app) {
-    function check() {
-      guard(user, room)
-      if (app === 'googlecalendar' && consent(user, room) !== true) throw new Error('Calendar access is off.')
-    }
-    check()
+  async function connection(user, room, app, fingerprint) {
+    guard(user, room)
     const owned = (await accounts(owner(user))).filter((item) => item.slug === app)
     if (owned.length !== 1) throw new Error('Connect exactly one account for this app.')
     const account = owned[0].id
+    if (fingerprint && fingerprint !== hash(JSON.stringify([account]))) unavailable()
     const validate = () => {
-      check()
+      guard(user, room)
       if (revoked.has(account)) unavailable()
     }
+    validate()
+    return { account, validate }
+  }
+
+  async function reader(user, room, app, fingerprint) {
+    const { account, validate } = await connection(user, room, app, fingerprint)
     return async (endpoint, body) => {
       validate()
       const reply = await api('/tools/execute/proxy', {
@@ -225,9 +243,9 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     }
   }
 
-  async function free(user, room, slots) {
+  async function free(user, room, slots, fingerprint) {
     const { proposed, windows } = proposedWindows(slots)
-    const read = await reader(user, room, 'googlecalendar')
+    const read = await reader(user, room, 'googlecalendar', fingerprint)
     const busy = []
     for (const window of windows) {
       const data = await read('https://www.googleapis.com/calendar/v3/freeBusy', {
@@ -259,5 +277,37 @@ export function createApps({ guard, consent, env = process.env, transport = fetc
     return result
   }
 
-  return { manage, free, count }
+  async function lookup(user, room, { app, resource }, select) {
+    if (!slug(app) || ['googlecalendar', 'gmail', 'github'].includes(app)) unavailable()
+    const { account, validate } = await connection(user, room, app)
+    const { items } = await api(
+      '/tools?' + new URLSearchParams({ toolkit_slug: app, tags: 'readOnlyHint', limit: 100 }),
+    )
+    validate()
+    if (!Array.isArray(items)) unavailable()
+    const options = items.filter((t) => eligible(t, app, resource)).slice(0, 8)
+    if (!options.length) return 'This app has no supported read-only list for that request.'
+    const pick = await select({ app, resource, choices: options.map((t) => t.slug) })
+    if (!Number.isInteger(pick) || pick < 0 || pick >= options.length)
+      return 'I couldn’t choose a safe lookup. Try naming one app and one type of item.'
+    const tool = options[pick]
+    validate()
+    const result = await api('/tools/execute/' + tool.slug, {
+      connected_account_id: account,
+      user_id: owner(user),
+      version: tool.version,
+      arguments: {},
+    })
+    validate()
+    if (result.successful !== true || !result.data || result.data.error) unavailable()
+    return privateList(result.data, resource)
+  }
+  return {
+    manage,
+    free,
+    count,
+    lookup,
+    intent: (text) => lookupIntent(text, names),
+    known: (slug) => directory.has(slug),
+  }
 }

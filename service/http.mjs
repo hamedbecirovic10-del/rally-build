@@ -4,6 +4,7 @@ import { extname } from 'node:path'
 import { Ledger, check, line } from './ledger.mjs'
 import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
+import { createLogos } from './logos.mjs'
 import { MENU_HTML } from './browser.mjs'
 import { decodePhoto, photoBodyLimit } from './photos.mjs'
 
@@ -38,9 +39,17 @@ async function jsonInput(req, limit = 40000) {
   check(input && typeof input === 'object' && !Array.isArray(input), 'Invalid input.', 400)
   return input
 }
-export function application({ directory, env = process.env, transport, provider, appTransport }) {
+export function application({
+  directory,
+  env = process.env,
+  transport,
+  provider,
+  appTransport,
+  logoTransport = env.COMPOSIO_API_KEY && !appTransport ? fetch : null,
+}) {
   const db = new Ledger(directory)
   const rooms = workspace(db, env, provider, appTransport)
+  const logo = createLogos(logoTransport, rooms.apps.known)
   const feeds = createChannels(rooms.bridge, env, transport)
   const external = env.RALLY_PUBLIC_ORIGIN
   if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
@@ -55,12 +64,7 @@ export function application({ directory, env = process.env, transport, provider,
     if (action === 'apps') {
       try {
         const result = await rooms.apps.manage(id, body)
-        if (
-          result.disconnected === 'googlecalendar' ||
-          (body.action === 'connect' && body.slug === 'googlecalendar')
-        ) {
-          for (const g of db.groups(id)) db.consent(id, g.id, false)
-        }
+        if (result.configured && result.accounts) db.syncCalendar(id, result.accounts)
         return result
       } catch {
         check(false, 'Unable to verify this app. Check your connection.', 502)
@@ -72,23 +76,11 @@ export function application({ directory, env = process.env, transport, provider,
       case 'invite':
         return { code: db.code(id, room, 'member') }
       case 'pair':
-        check(['telegram', 'discord', 'whatsapp'].includes(body.platform), 'Unknown platform.', 400)
+        check(['telegram', 'discord', 'whatsapp', 'linq'].includes(body.platform), 'Unknown platform.', 400)
         return { code: db.code(id, room, body.platform) }
       case 'unpair':
         db.unpair(id, room, line(body.id))
         break
-      case 'calendar': {
-        if (bool(body.enabled)) {
-          const result = await rooms.apps.manage(id, { action: 'connections' }).catch(() => null)
-          check(
-            result?.accounts?.filter((a) => a.slug === 'googlecalendar').length === 1,
-            'Connect one Google Calendar account first.',
-            409,
-          )
-        }
-        db.consent(id, room, body.enabled)
-        break
-      }
       case 'task':
         if (body.id) {
           const update = db.run(
@@ -138,13 +130,21 @@ export function application({ directory, env = process.env, transport, provider,
       )
       check(origin, 'Unknown host.')
       const { pathname, searchParams } = new URL(req.url, origin)
-      const webhook = /^\/hooks\/(telegram|whatsapp)$/.exec(pathname)
+      const webhook = /^\/hooks\/(telegram|whatsapp|linq)$/.exec(pathname)
       if (webhook) return await feeds.hook(webhook[1], req, res)
       check(!req.headers.origin || req.headers.origin === origin, 'Wrong origin.')
       const cookie = req.headers.cookie?.match(/(?:^|;\s*)room_session=([\w-]+)/)?.[1] || ''
       const me = db.who(cookie)
       if (req.method === 'GET') {
         if (pathname === '/api/state') return respond(rooms.state(me, searchParams.get('room')))
+        if (pathname === '/api/logo') {
+          check(me, 'Sign in.', 401)
+          const png = await logo(searchParams.get('slug'))
+          if (!png) return respond('', 204, 'image/png')
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+          res.setHeader('Cache-Control', 'private, max-age=86400')
+          return respond(png, 200, 'image/png')
+        }
         if (pathname === '/api/photo') {
           check(me, 'Sign in.', 401)
           res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
@@ -166,7 +166,8 @@ export function application({ directory, env = process.env, transport, provider,
         if (pathname === '/sample') return respond(MENU_HTML, 200, mime['.html'])
         const path = pathname === '/' ? '/index.html' : pathname
         check(
-          /^\/(?:index\.html|rally\.svg|assets\/[a-zA-Z0-9._-]+)$/.test(path) && mime[extname(path)],
+          /^\/(?:index\.html|rally\.svg|assets\/(?:[a-zA-Z0-9._-]+|logos\/[a-z0-9_-]+\.png))$/.test(path) &&
+            mime[extname(path)],
           'Not found.',
           404,
         )

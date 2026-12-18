@@ -15,7 +15,7 @@ import { join } from 'node:path'
 const derive = promisify(scrypt)
 export const hash = (value) => createHash('sha256').update(value).digest('hex')
 export const uid = () => randomUUID()
-export function check(ok, message = 'Group access required', status = 403) {
+export function check(ok, message = 'Membership required', status = 403) {
   if (!ok) throw Object.assign(new Error(message), { publicStatus: status })
 }
 export function line(value, max = 200) {
@@ -67,7 +67,8 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, verifier BLOB);
       CREATE TABLE IF NOT EXISTS tickets(proof TEXT PRIMARY KEY, person TEXT, until INTEGER);
       CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, name TEXT, avatar INTEGER, creator TEXT, agent TEXT UNIQUE, revision INTEGER DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS roster(room TEXT, person TEXT, calendar INTEGER DEFAULT 0, limits TEXT, share TEXT, PRIMARY KEY(room,person));
+      CREATE TABLE IF NOT EXISTS calendar_links(person TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS roster(room TEXT, person TEXT, limits TEXT, share TEXT, PRIMARY KEY(room,person));
       CREATE TABLE IF NOT EXISTS passes(digest TEXT PRIMARY KEY, kind TEXT, room TEXT, issuedBy TEXT, expiry INTEGER);
       CREATE TABLE IF NOT EXISTS feeds(id TEXT PRIMARY KEY, platform TEXT, chat TEXT, room TEXT, title TEXT, history TEXT, UNIQUE(platform,chat));
       CREATE TABLE IF NOT EXISTS posts(seq INTEGER PRIMARY KEY, room TEXT, recipient TEXT, id TEXT UNIQUE, body TEXT, onceKey TEXT UNIQUE);
@@ -228,7 +229,7 @@ export class Ledger {
   }
   require(person, room, admin = false) {
     const found = this.one(
-      'SELECT r.*,m.calendar FROM rooms r JOIN roster m ON r.id=m.room WHERE r.id=? AND m.person=?',
+      'SELECT r.* FROM rooms r JOIN roster m ON r.id=m.room WHERE r.id=? AND m.person=?',
       room,
       person,
     )
@@ -275,7 +276,7 @@ export class Ledger {
     return this.one('SELECT * FROM feeds WHERE platform=? AND chat=?', platform, String(chat))
   }
   pair({ platform, chat, code, title, history }) {
-    if (!['telegram', 'discord', 'whatsapp'].includes(platform) || !chat || this.feed(platform, chat))
+    if (!['telegram', 'discord', 'whatsapp', 'linq'].includes(platform) || !chat || this.feed(platform, chat))
       return null
     try {
       return this.transaction(() => {
@@ -322,12 +323,25 @@ export class Ledger {
     ).data
     return value ? this.open(label, value) : undefined
   }
-  consent(person, room, enabled) {
-    const current = this.require(person, room).calendar
-    if (Boolean(current) !== enabled) {
-      this.run('UPDATE roster SET calendar=? WHERE person=? AND room=?', Number(enabled), person, room)
-      this.bump(room)
-    }
+  // A local hint keeps planning offline until an account is linked. It never authorizes a read.
+  calendarLink(person) {
+    return this.one('SELECT fingerprint FROM calendar_links WHERE person=?', person)?.fingerprint
+  }
+  syncCalendar(person, accounts) {
+    const ids = accounts
+      .filter((a) => a.slug === 'googlecalendar')
+      .map((a) => a.id)
+      .sort()
+    const next = ids.length ? hash(JSON.stringify(ids)) : undefined
+    if (next === this.calendarLink(person)) return
+    this.transaction(() => {
+      if (next) this.run('INSERT OR REPLACE INTO calendar_links VALUES(?,?)', person, next)
+      else this.run('DELETE FROM calendar_links WHERE person=?', person)
+      this.run(
+        'UPDATE rooms SET revision=revision+1 WHERE id IN (SELECT room FROM roster WHERE person=?)',
+        person,
+      )
+    })
   }
   write(room, recipient, fields, key = null) {
     const post = { id: uid(), time: Date.now(), platform: 'web', bot: false, ...fields }
@@ -365,7 +379,7 @@ export class Ledger {
   }
   members(room) {
     return this.rows(
-      `SELECT id,name,calendar,photos.version FROM roster JOIN people ON id=person
+      `SELECT id,name,photos.version FROM roster JOIN people ON id=person
        LEFT JOIN photos ON photos.scope='profile' AND photos.subject=people.id
        WHERE room=? ORDER BY roster.rowid`,
       room,
