@@ -8,7 +8,7 @@ import { Ledger } from '../service/ledger.mjs'
 import { createWorkspace } from '../service/workspace.mjs'
 import { agentContext, contextBytes } from '../service/context.mjs'
 
-async function fixture(t, offline = false) {
+async function fixture(t, offline = false, env = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'rally-context-'))
   const db = new Ledger(directory)
   const register = async (name) =>
@@ -27,7 +27,7 @@ async function fixture(t, offline = false) {
       },
     }),
     db,
-    offline ? {} : { OPENAI_API_KEY: 'fixture' },
+    offline ? {} : { OPENAI_API_KEY: 'fixture', ...env },
     async (_url, params) => {
       calls.push(JSON.parse(JSON.parse(params.body).messages.at(-1).content))
       return Response.json({ choices: [{ message: { content: 'Generated reply' } }] })
@@ -47,6 +47,110 @@ async function fixture(t, offline = false) {
     })
   return { a, b, room, other, db, app, send, calls, publicPost, bury }
 }
+
+test('a group status request gets the live proposal, never a public search, votes or obsolete slots', async (t) => {
+  const { a, b, room, other, db, app, send, calls, bury } = await fixture(t, false, { RALLY_PUBLIC_WEB: '1' })
+  await send(b, 'I am unavailable before 12:21, keep this private. LIMIT_CANARY', true)
+  await send(a, '@Rally find 30 minutes tomorrow for a design review')
+  const plan = db.proposal(a.id, room)
+  db.vote(a.id, room, plan.id, true)
+  bury()
+  await send(b, '@Rally what is our current status?')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].groupPlan, {
+    kind: 'meeting',
+    status: 'pending',
+    sample: false,
+    outcome: 'No invite sent.',
+    title: 'Design review',
+    date: plan.date,
+    start: '12:30',
+    end: '13:00',
+    zone: plan.zone,
+    approvalsNeeded: 1,
+  })
+  db.vote(b.id, room, plan.id, true)
+  await send(a, 'What did I miss?', true)
+  assert.equal(calls.at(-1).groupPlan.status, 'approved')
+  await send(b, 'I am unavailable before 14:15, keep this private. SECOND_CANARY', true)
+  await send(a, '@Rally where do we stand?')
+  assert.deepEqual(calls.at(-1).groupPlan, {
+    kind: 'meeting',
+    status: 'stale',
+    sample: false,
+    outcome: 'No invite sent.',
+  })
+  await app.send(a, other, { text: '@Rally catch me up', private: false, nonce: randomUUID() })
+  assert.equal(calls.at(-1).groupPlan, undefined)
+  assert.doesNotMatch(JSON.stringify(calls), /CANARY|12:21|14:15|"waiting"|"votes"|"canVote"|"sources"/)
+})
+
+test('offline catch-up combines public work and the final choice with no private details', async (t) => {
+  const { a, b, room, other, db, app, send } = await fixture(t, true)
+  await send(a, '@Rally create a checklist: Review artwork; Ship prototypes')
+  const [first] = app.state(a, room).room.tasks
+  db.run('UPDATE artifacts SET done=1 WHERE id=?', first.id)
+  await send(b, '@Rally decision Use blue labels')
+  await send(a, '@Rally choose Format: Workshop | UNCHOSEN_CANARY')
+  const { id } = app.state(a, room).room.consensus
+  app.consensus.vote(a.id, room, { id, acceptable: [0, 1], favorite: 1 })
+  app.consensus.vote(b.id, room, { id, acceptable: [0] })
+  await send(b, 'My private brainstorm PRIVATE_CANARY', true)
+  app.addTask(a, other, 'OTHER_ROOM_CANARY')
+  await send(a, '@Rally find 45 minutes tomorrow for a production review')
+  const plan = db.proposal(a.id, room)
+  const shared = await send(b, '@Rally catch me up!')
+  assert.match(shared, /Production review.*09:00–09:45/)
+  assert.match(shared, /Approvals needed · 2.*No invite sent/)
+  assert.match(shared, /Format → Workshop/)
+  assert.match(
+    shared,
+    /Open tasks\n• Ship prototypes\nDecisions\n• Use blue labels\nCompleted\n• Review artwork/,
+  )
+  assert.doesNotMatch(shared, /CANARY|favorite|acceptable/)
+  db.vote(a.id, room, plan.id, true)
+  db.vote(b.id, room, plan.id, true)
+  const count = db.stream(a.id, room).length
+  const privateAnswer = await send(b, 'Was habe ich verpasst?', true)
+  assert.equal(db.stream(a.id, room).length, count)
+  assert.match(privateAnswer, /Von allen bestätigt. Keine Einladung verschickt/)
+  assert.match(privateAnswer, /Offen\n• Ship prototypes/)
+  assert.doesNotMatch(privateAnswer, /CANARY/)
+  await send(b, 'I am unavailable before 14:15, keep this private.', true)
+  const stale = await send(a, '@Rally plan status')
+  assert.match(stale, /out of date.*replan/)
+  assert.doesNotMatch(stale, /09:00|14:15|CANARY/)
+})
+
+test('offline briefings distinguish open, conflicting and outdated votes without exposing choices', async (t) => {
+  const { a, b, room, db, app, send } = await fixture(t, true)
+  await send(a, '@Rally choose Format: Pitch | Video')
+  const id = app.state(a, room).room.consensus.id
+  app.consensus.vote(a.id, room, { id, acceptable: [0] })
+  assert.equal(await send(b, '@Rally brief me'), 'Format → Voting is still open.')
+  app.consensus.vote(b.id, room, { id, acceptable: [1] })
+  assert.equal(await send(a, '@Rally catch me up'), 'Format → No option works for everyone.')
+  assert.equal(await send(b, 'Was habe ich verpasst?', true), 'Format → Keine Option passt für alle.')
+  db.join('guest', db.code(a.id, room, 'member'))
+  assert.equal(await send(a, '@Rally catch me up'), 'Format → Membership changed. Start a new vote.')
+})
+
+test('a long run of completed work cannot crowd open tasks or a recent decision out of a briefing', async (t) => {
+  const { a, room, db, app, send, calls, bury } = await fixture(t)
+  await send(a, '@Rally decision Ship only after accessibility checks')
+  await send(a, '@Rally task Verify keyboard navigation')
+  db.transaction(() => {
+    for (let i = 0; i < 80; i++) app.addTask(a, room, 'Completed item ' + i)
+    db.run("UPDATE artifacts SET done=1 WHERE room=? AND text LIKE 'Completed item %'", room)
+  })
+  bury()
+  await send(a, '@Rally catch me up')
+  const { evidence } = calls.at(-1)
+  assert.ok(evidence.some((m) => m.kind === 'task' && !m.done && m.body === 'Verify keyboard navigation'))
+  assert.ok(evidence.some((m) => m.kind === 'decision' && m.body.includes('accessibility')))
+  assert.ok(evidence.some((m) => m.done))
+  assert.ok(evidence.length <= 24)
+})
 
 test('one message can supply several independently tracked tasks in shared and private answers', async (t) => {
   const { a, b, room, db, app, send, calls, bury } = await fixture(t)
@@ -206,6 +310,24 @@ test('offline recaps use ranked original sources without graph metadata or priva
   const response = await send(a, '@Rally Find Borealis')
   assert.match(response, /Ayda · Borealis prototype is ready/)
   assert.doesNotMatch(response, /UNAVAILABLE|S1|score|related/)
+})
+
+test('local briefings redact credential-shaped strings before replying to a paired chat', async (t) => {
+  const { a, db, app, room, send } = await fixture(t, true)
+  const token = '9'.repeat(10) + ':' + 'X'.repeat(35)
+  await send(a, '@Rally task Revoke ' + token)
+  app.bridge.pair({ chat: '22', platform: 'telegram', title: 'Team', code: db.code(a.id, room, 'telegram') })
+  const reply = await app.bridge.receive({
+    chat: '22',
+    platform: 'telegram',
+    actor: '11',
+    author: 'Guest',
+    id: '2',
+    mentioned: true,
+    text: '@Rally catch me up',
+  })
+  assert.match(reply, /Revoke \[redacted\]/)
+  assert.ok(!reply.includes(token))
 })
 
 test('short follow-ups use recent public topics while older private matches stay with their author', async (t) => {

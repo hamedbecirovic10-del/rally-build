@@ -1,3 +1,5 @@
+import { publicChoice, publicPlan } from './briefing.mjs'
+
 // Build topic notes for this request only. Edges point to original public posts
 // in the selected room. Neither the graph nor its scores are persisted.
 const stop = new Set(
@@ -58,8 +60,8 @@ function search(db, room, terms, limit) {
   )
 }
 
-function graph({ db, person, room, post, request, localOnly, excludePublic = localOnly }) {
-  const query = words(request).slice(0, 10)
+function graph({ db, person, room, post, request, localOnly, excludePublic = localOnly, briefing }) {
+  const query = briefing ? [] : words(request).slice(0, 10)
   const topics = links(request)
   const nodes = new Map()
   // Replies point at a message, while each checklist entry has a separate
@@ -102,19 +104,27 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
   search(db, room, query.slice(0, 8), 96).forEach(parse)
   // Use the canonical post as provenance. The serialized artifact source and
   // quoted snippets never supply text, authors or links to the model.
-  const cards = (condition, values) =>
+  const cards = (condition, values, limit = 48) =>
     db
       .rows(
         `SELECT p.body,a.id,a.kind,a.text,a.done
     FROM artifacts a JOIN posts p ON p.room=a.room AND p.recipient='' AND p.id=json_extract(a.source,'$.id')
     WHERE a.room=? AND a.kind IN ('task','decision') AND (${condition})
-    ORDER BY a.rowid DESC LIMIT 48`,
+    ORDER BY a.rowid DESC LIMIT ?`,
         room,
         ...values,
+        limit,
       )
       .forEach(({ body, ...card }) => add(JSON.parse(body), card))
-  cards('1', [])
-  if (query.length) cards(query.map(() => 'instr(lower(a.text),?)>0').join(' OR '), query)
+  if (briefing) {
+    // Reserve room for pending work even after a large batch of completions.
+    cards("a.kind='task' AND a.done=0", [], 6)
+    cards("a.kind='decision'", [], 3)
+    cards("a.kind='task' AND a.done=1", [], 3)
+  } else {
+    cards('1', [])
+    if (query.length) cards(query.map(() => 'instr(lower(a.text),?)>0').join(' OR '), query)
+  }
   const loadIds = (ids) => {
     const absent = [...new Set(ids.filter((id) => id && id !== post.id && !nodes.has(id)))].slice(0, 16)
     if (absent.length)
@@ -191,7 +201,7 @@ function graph({ db, person, room, post, request, localOnly, excludePublic = loc
       0,
     )
     const exact = query.length > 1 && node.text.toLowerCase().includes(query.join(' '))
-    const artifact = node.card ? (node.card.kind === priority ? 6 : 2) : 0
+    const artifact = node.card ? (briefing || node.card.kind === priority ? 6 : 2) : 0
     node.score = (node.direct ? 100 : 0) + topical + (exact ? 4 : 0) + artifact + 3 / (1 + index / 5)
     if (node.m.bot) node.score *= 0.35
     for (const topic of node.targets) {
@@ -240,11 +250,15 @@ function fit(value, budget) {
 }
 
 export function agentContext(options) {
-  const { db, person, room, post, priv, request, page, localOnly } = options
+  const { db, person, room, post, priv, request, page, localOnly, choice, web } = options
   db.require(person, room)
   const input = {
     request: fit(request, 12000),
     visibility: priv ? 'Only the requester' : 'Shared across paired chats',
+    groupPlan: publicPlan(db.proposal(person, room)),
+    groupChoice: publicChoice(choice),
+    delivery: post.spoken ? 'Short spoken answer. Use natural sentences and avoid markdown.' : undefined,
+    web,
     evidence: [],
     mine: priv ? [] : undefined,
     page: page ? { title: fit(page.title || '', 512), text: fit(page.text || '', 4800) } : undefined,

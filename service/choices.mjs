@@ -14,19 +14,23 @@ export function parseTime(t) {
 }
 export const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, '0')).join(':')
 const costs =
-  /(?:€\s*(\d+(?:[.,]\d+)?)\s*(?:max|pp\b|limit|ceiling|cap|budget|each|per (?:person|head))|\b(\d+(?:[.,]\d+)?)\s*(?:€|eur)\s*(?:max|limit|ceiling|cap|budget)|\b(?:budget|max(?:imum)?|limit|cap|ceiling|under|at most|up to)(?: of| is| at)?[:= ]+€?\s*(\d+(?:[.,]\d+)?)(?![\d:]))/i
+  /(?:(?:€|\beur\b)\s*(\d+(?:[.,]\d+)?)\s*(?:max|pp\b|limit|ceiling|cap|budget|each|per (?:person|head))|\b(\d+(?:[.,]\d+)?)\s*(?:€|eur|euros?)\s*(?:max|limit|ceiling|cap|budget)|\b(?:budget|max(?:imum)?|limit|cap|ceiling|under|at most|up to)(?: of| is| at)?[:= ]+(?:€|eur\b)?\s*(\d+(?:[.,]\d+)?)(?![\d:]))/i
+// This planner compares euro menus only. Never reinterpret a different
+// currency as euros, including when a language model suggests a bare amount.
+const foreignAmount =
+  /(?:(?!€)\p{Sc}|\b(?:usd|gbp|chf|cad|aud|jpy|inr|dollars?|pounds?|francs?|yen|rupees?)\b)\s*\d|\d\s*(?:(?!€)\p{Sc}|(?:usd|gbp|chf|cad|aud|jpy|inr|dollars?|pounds?|francs?|yen|rupees?)\b)/iu
+// Consume negative spans before matching "available" or "free" within
+// them. Otherwise "not available until" sets both bounds to the same time.
+const unavailable =
+  /\b(?:unavailable|(?:not|no longer) (?:free|available)|busy|(?:can['’]t|cannot|can not) (?:make(?: it)?|come|attend|join))\s+(?:(before|until|after|from|at)\s+)?(\d+(?::\d+)?(?:\s*[ap]m)?)\b/gi
 const timeRules = [
   [
     'from',
-    /\b(?:(?:unavailable|not free|not available|busy|can['’]t make it) (?:until|before)|free (?:from|at|after)|available (?:from|at|after)|can (?:come|arrive|make(?: it)?)(?: at)?|earliest(?: is)?|no earlier than)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)/i,
+    /\b(?:(?:free|available) (?:from|at|after)|can (?:come|arrive|make(?: it)?)(?: at)?|earliest(?: is)?|no earlier than)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)\b/i,
   ],
   [
     'until',
-    /\b(?:(?:leave|finish|be done|be out|go)(?: by| at| before)?|(?:free|available) until|busy from)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)/i,
-  ],
-  [
-    'block',
-    /\b(?:busy at|unavailable at|no longer (?:available|free)(?: at)?|(?:can['’]t|cannot) make(?: it)?(?: at)?)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)/i,
+    /\b(?:(?:leave|finish|be done|be out|go)(?: by| at| before)?|(?:free|available) until)\s+(\d+(?::\d+)?(?:\s*[ap]m)?)\b/i,
   ],
 ]
 export function explicit(text) {
@@ -37,10 +41,23 @@ export function explicit(text) {
     .filter((p) => !/^\s*>/.test(p) && !p.includes('?'))
     .join(' ')
   const cash = costs.exec(clean)
-  if (cash)
+  if (
+    foreignAmount.test(clean) &&
+    (cash || /\b(?:budget|max(?:imum)?|cap|limit|afford|spend|pay)\b/i.test(clean))
+  ) {
+    // Paid proposals need an explicit euro amount from this speaker.
+    result.cost = NaN
+  } else if (cash)
     result.cost = Number(cash.slice(1).find(Boolean).replace(',', '.')) - (/^under/i.test(cash[0]) ? 0.01 : 0)
+  const affirmative = clean.replace(unavailable, (_, marker, time) => {
+    const key = marker?.toLowerCase()
+    const field =
+      key === 'until' || key === 'before' ? 'from' : key === 'after' || key === 'from' ? 'until' : 'block'
+    result[field] = parseTime(time)
+    return ' '
+  })
   for (const [name, re] of timeRules) {
-    const value = re.exec(clean)?.[1]
+    const value = re.exec(affirmative)?.[1]
     if (value) result[name] = parseTime(value)
   }
   return result
@@ -84,11 +101,9 @@ export function personal(text, old = {}) {
   }
   const limits = explicit(text)
   const cap = personalCap.exec(text)
-  if (cap && !text.includes('?')) {
-    if (/\d\s*(?:[$£¥]|(?:usd|dollars?|gbp|pounds?|chf|cad|aud)\b)/i.test(text))
-      return { clarifyBudget: true }
-    limits.cost = Number(cap[1].replace(',', '.'))
-  }
+  if (Number.isNaN(limits.cost) || (foreignAmount.test(text) && (discreet || possibleCap.test(text) || cap)))
+    return { clarifyBudget: true }
+  if (cap && !text.includes('?')) limits.cost = Number(cap[1].replace(',', '.'))
   if (possibleCap.test(text) && (!Number.isFinite(limits.cost) || (!discreet && text.includes('?'))))
     return { clarifyBudget: true }
   if ((discreet || !text.includes('?')) && Object.keys(limits).length) {
@@ -98,6 +113,23 @@ export function personal(text, old = {}) {
     return { limits: updated }
   }
   return discreet || /^(?:no|cancel|never mind|keep it to yourself)[.!]?$/i.test(text) ? { hold: true } : {}
+}
+
+// Approvals bind to scheduling inputs. Ordinary chat, file counts and digits
+// embedded in a link are not new limits. Keep time and price hints conservative
+// for messages that will be interpreted by the model during the next replan.
+export function affectsPlan(text) {
+  const prose = text.replace(/https?:\/\/\S+/gi, ' ')
+  return (
+    Object.keys(explicit(prose)).length > 0 ||
+    /\b(?:dinner|menu|tonight|tomorrow|available|unavailable|cancel|busy|budget|reschedule|late|can['’]t make it|cannot make it)\b/i.test(
+      prose,
+    ) ||
+    /\p{Sc}|\b\d{1,2}(?::\d{2}|\s*(?:am|pm|o’clock|uhr))\b|\d\s*(?:eur|euros?)\b|\b(?:eur|at|before|after|by|until|from)\s*\d/iu.test(
+      prose,
+    ) ||
+    /https?:\/\/\S*(?:menu|reservations?|restaurant|opentable|thefork)/i.test(text)
+  )
 }
 
 export function shared(messages, hints = []) {
@@ -115,6 +147,7 @@ export function shared(messages, hints = []) {
     if (!Object.keys(found).length) {
       for (const h of hints.filter((x) => x.id === message.id)) {
         const n = h.kind === 'cost' ? Number(h.value.replace(',', '.')) : parseTime(h.value)
+        if (h.kind === 'cost' && foreignAmount.test(message.text)) continue
         if (Number.isFinite(n)) found[h.kind] = n
       }
     }
@@ -186,6 +219,8 @@ export async function choose({ offers, verified, sample }, publicFacts, people, 
     )
     if ([f.from, f.until, ...f.blocks].some((x) => !Number.isFinite(x)))
       c.issue = 'I need a valid time before I can compare these options.'
+    else if (c.offer.price > 0 && Number.isNaN(f.cost))
+      c.issue = 'Please confirm the budget in euros per person.'
     else if (c.offer.price > f.cost)
       c.issue = 'The menu exceeds the public budget of €' + f.cost + ' per person.'
     else if (c.start < f.from) c.issue = 'The group can only start from ' + clock(f.from) + '.'

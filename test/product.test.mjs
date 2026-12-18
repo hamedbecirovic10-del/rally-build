@@ -481,3 +481,25 @@ test('only group work shows a room-wide working state, including overlapping req
   await Promise.all([a, b])
   assert.equal((await m.read()).working, false)
 })
+
+test('unrelated counts and links keep approvals, a private cutoff and a public change invalidate them', async (t) => {
+  const { h, m } = await harness(t)
+  await h.write('@Rally find 30 minutes tomorrow for a pitch rehearsal')
+  const { id } = (await h.read()).plan
+  for (const client of [h, m]) await client.request('vote', { id, yes: true })
+  await m.write('I uploaded 3 slides.')
+  await h.write('Latest https://example.test/2026/12/deck/9')
+  const before = (await m.read()).plan
+  assert.equal(before.status, 'approved')
+  assert.equal(before.votes.length, 2)
+  await m.write('I am not available after 12:20. Keep this private.', true)
+  assert.equal((await h.read()).plan.status, 'stale')
+  await h.write('@Rally replan')
+  const next = (await h.read()).plan
+  assert.equal(next.start, '09:00')
+  assert.doesNotMatch(JSON.stringify(next), /12:20/)
+  await h.write('I am not available until 12:00')
+  assert.equal((await h.read()).plan.status, 'stale')
+  await h.write('@Rally replan')
+  assert.equal((await h.read()).plan.status, 'conflict')
+})

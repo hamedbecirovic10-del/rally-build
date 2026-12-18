@@ -1,5 +1,5 @@
 import { check, line, hash, uid } from './ledger-core.mjs'
-import { personal, shared, explicit, choose, clock, proposal } from './choices.mjs'
+import { personal, shared, affectsPlan, choose, clock, proposal } from './choices.mjs'
 import { attach, decodeFiles, documents } from './files.mjs'
 import { researchQuery, followUp } from './research.mjs'
 import { prepareVoiceNote } from './voice-notes.mjs'
@@ -8,6 +8,7 @@ import { createConsensus } from './consensus.mjs'
 import { taskReviews, asksForReview } from './task-review.mjs'
 import { brain } from './reasoning.mjs'
 import { agentContext } from './context.mjs'
+import { briefingLanguage, localBriefing } from './briefing.mjs'
 import { MENU_URL } from './menu.mjs'
 import { accountBook } from './accounts.mjs'
 import { actionDesk, actionIntent } from './actions.mjs'
@@ -137,13 +138,7 @@ export function createWorkspace(
 
   function record(room, data, onceKey) {
     const post = db.write(room, '', data, onceKey)
-    if (
-      post &&
-      !post.artifact &&
-      (Object.keys(explicit(post.text)).length ||
-        /\d|€|https?:|dinner|menu|tonight|tomorrow|can't|available|cancel|busy/i.test(post.text))
-    )
-      db.bump(room)
+    if (post && !post.artifact && affectsPlan(post.text)) db.bump(room)
     return post
   }
   function artifact(room, kind, text, source) {
@@ -528,7 +523,9 @@ export function createWorkspace(
     const turns = recent.filter(
       (m) => m.id !== post.id && m.time <= post.time && post.time - m.time < 30 * 60 * 1000,
     )
+    const briefing = briefingLanguage(question)
     const search =
+      !briefing &&
       !external &&
       !files.length &&
       !direct &&
@@ -551,20 +548,22 @@ export function createWorkspace(
       localOnly,
       excludePublic: personalApp,
       page,
+      briefing: !files.length && !post.quote && !!briefing,
+      choice: consensus.view(person, room),
+      web: search
+        ? 'Live search failed. Do not claim verification.'
+        : env.RALLY_PUBLIC_WEB !== '1' && !page
+          ? 'No live search configured.'
+          : undefined,
     })
-    const choice = consensus.view(person, room)
-    if (choice?.status === 'matched') {
-      input.groupChoice = { question: choice.question, result: choice.options[choice.winner] }
-    }
-    if (post.spoken) input.delivery = 'Short spoken answer. Use natural sentences and avoid markdown.'
-    if (!search && env.RALLY_PUBLIC_WEB !== '1' && !page) input.web = 'No live search configured.'
-    if (search) input.web = 'Live search failed. Do not claim verification.'
     const result = await ai.respond(
       input,
       () => {
         if (files.length) return 'I couldn’t analyze the attachment right now. It’s still available here.'
         if (search) return 'I couldn’t verify live results right now. Try the search again shortly.'
         if (page) return page.title + '\n' + page.text.slice(0, 1200)
+        const summary = !post.quote && briefing && localBriefing(input, briefing)
+        if (summary) return summary
         const selected = input.evidence.slice(0, 5)
         return selected.length
           ? 'Local recap\n' + selected.map((m) => m.by + ' · ' + m.body.slice(0, 250)).join('\n')

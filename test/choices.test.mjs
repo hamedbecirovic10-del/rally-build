@@ -58,3 +58,46 @@ test('same data produces revisions and minimal public explanations', async () =>
   messages.push({ actor: 'h', text: 'Free from 19:30' })
   assert.match((await plan()).reason, /No valid slot.*19:30.*20:00/)
 })
+
+test('negative availability has one meaning in public and private scheduling', async () => {
+  const menu = { verified: true, offers: [{ price: 0, duration: 30, slots: ['11:15', '11:45', '12:30'] }] }
+  for (const [text, parsed, start] of [
+    ['I am not available after 12:20.', { until: 740 }, '11:15'],
+    ['I am not available at 11:15.', { block: 675 }, '11:45'],
+    ['I’m not available until 11:15.', { from: 675 }, '11:15'],
+    ['I cannot make it before 12:20.', { from: 740 }, '12:30'],
+    ['I am unavailable after 11:35.', { until: 695 }, undefined],
+    ['I am not free until 11:40 and have to leave by 12:20.', { from: 700, until: 740 }, '11:45'],
+  ]) {
+    assert.deepEqual(explicit(text), parsed, text)
+    const privateVote = personal(text + ' Keep this private.')
+    assert.deepEqual(privateVote, { limits: parsed })
+    const direct = await choose(menu, shared([]), [privateVote])
+    const group = await choose(menu, shared([{ text, actor: 'a' }]), [])
+    assert.equal(direct.winner?.slot, start, text)
+    assert.equal(group.winner?.slot, start, text)
+  }
+})
+
+test('currency clarification prevents a guessed euro ceiling, even with model hints', async () => {
+  const menu = { verified: true, offers: [{ price: 15, duration: 30, slots: ['11:15'] }] }
+  for (const text of [
+    'My max is 18 USD.',
+    'My max is USD 18.',
+    'My budget is 17 CHF',
+    'Limit £19',
+    'My limit is 18 dollars.',
+  ]) {
+    assert.deepEqual(personal(text + ' Keep this private.', { cost: 9 }), { clarifyBudget: true }, text)
+    const posts = [{ actor: 'a', id: 'm', text }]
+    const facts = shared(posts, [{ id: 'm', kind: 'cost', value: '18' }])
+    const blocked = await choose(menu, facts, [])
+    assert.equal(blocked.winner, undefined)
+    assert.match(blocked.issue, /confirm the budget in euros/)
+    const fixed = shared([...posts, { actor: 'a', text: 'My max is EUR 18.' }])
+    assert.equal((await choose(menu, fixed, [])).winner.slot, '11:15')
+  }
+  for (const text of ['My max is EUR 18.', 'EUR 18 max per person', '18 euros max']) {
+    assert.deepEqual(personal(text), { limits: { cost: 18 } })
+  }
+})
