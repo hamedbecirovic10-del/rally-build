@@ -18,6 +18,14 @@ Open [Rally](http://127.0.0.1:8787). Create an account and choose **New group**.
 
 The sun or moon in the header changes appearance. New browsers start in dark mode. Each browser remembers its own choice across reloads and tabs.
 
+## Rally on a phone
+
+The same web app opens a [mobile home screen](docs/mobile-home.png) on small screens. In **Chats**, tap a group to open it. Tap **+** beside the message field to start a plan, add a task, or save a decision. Tap the robot in the header for group memory, activity, chat pairing, and apps. **Plans** collects the current proposal from each group. **Tasks** lets you check off shared tasks across groups. Open **Settings** to change your photo, switch themes, or join with an invite.
+
+On a private test server, set `RALLY_MOBILE_PREVIEW=1` in `.env.rally` and restart. Leave `RALLY_DEMO=1` enabled. Open the root URL to get a separate demo account per browser session, with five sample groups and a phone layout even on a laptop. To try the approval flow, tap **View plan → Set a private preference**, send `My max is €16`, then tap **Group chat → Ask Rally to replan**. Open **Settings → Sign out** to return to account setup. Signing out ends access to the demo account. The test data remains in the local database. Use sample information only.
+
+Preview mode disables live providers, bots, and external page reads. For regular accounts and connected services, leave the preview setting off. On a phone, use a trusted HTTPS origin. A browser that supports **Add to Home Screen** can launch Rally in its own window. The server and network connection are still required.
+
 ## A 90-second walkthrough
 
 [Download the 63-second screen recording](docs/walkthrough.mp4) · [See the mobile view](docs/phone.png)
@@ -65,7 +73,7 @@ Edit the ignored file and restart the process after changes. Keep credentials on
 
 ## Storage and trust
 
-This is a local hackathon build. The Node service binds to loopback. For off-device use, a trusted HTTPS reverse proxy must preserve the Host header and match `RALLY_PUBLIC_ORIGIN`. Limit access to the intended participants. Registration is open, and email ownership is unverified. A public deployment needs stronger access and operational controls.
+This is a local hackathon build. The Node service binds to loopback by default. For off-device use, a trusted HTTPS reverse proxy must preserve the Host header and match `RALLY_PUBLIC_ORIGIN`. The Codex Cloud preview launcher supplies `CODEX_PREVIEW_HOST` and `PORT` to listen on the preview interface and accept that specific HTTPS origin. Limit access to the intended participants. Registration is open, and email ownership is unverified. A public deployment needs stronger access and operational controls.
 
 SQLite state and the local encryption key live in `.rally-data/`. Private messages and preferences use authenticated encryption with the key on the same host. Trust the server operator and secure backups. Private chat is separate from other members. When configured, providers may receive ordinary private questions and recent private conversation to generate a reply. Recognized private constraints, share instructions and app-count results stay out of model context. Group model calls see shared context only. A changed proposal may allow people to infer that a constraint changed, especially in small groups.
 
@@ -75,9 +83,10 @@ SQLite state and the local encryption key live in `.rally-data/`. Private messag
 npm test
 npm run onboarding
 npm run rehearse
+npm run mobile
 ```
 
-Run browser checks after the web build. Both start temporary local servers with separate databases. The first checks real registration, invitations, theme persistence and private consent. The second runs the walkthrough using two browser contexts. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
+Run browser checks after the web build. Each starts a temporary local server with a separate database. Onboarding checks registration, invitations, theme persistence and private consent. Rehearsal runs the walkthrough using two browser contexts. The mobile check exercises touch controls, guest setup, photos, group and private drafts, planning and task management across phone sizes. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
 
 Tests exercise real local storage, HTTP and Chrome. Chat networks, model responses and app APIs use controlled test fixtures. Verify live account permissions separately.
 

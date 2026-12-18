@@ -23,36 +23,42 @@ import {
   LayoutGrid,
   Link2,
   ListChecks,
-  LoaderCircle,
   LockKeyhole,
   LogOut,
   Menu,
   MessagesSquare,
-  Moon,
   PanelRight,
   Plus,
   Search,
   Send,
-  Sun,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react'
 import { Bot, Portrait } from './avatars'
+import { Brand, Icon, Modal, Spin, ThemeToggle } from './ui'
+import { GroupPhoto, ProfilePhoto } from './art'
+import { MobileHome, PhotoEditor, CreateItem, RoomHeader, QuickActions, PlanFacts } from './mobile'
+import '@fontsource-variable/dm-sans'
 import './styles.css'
+import './mobile.css'
 
-async function request(path, body) {
+async function request(path, body, previousTag) {
   const res = await fetch('/api/' + path, {
     cache: 'no-store',
+    ...(previousTag && { headers: { 'If-None-Match': previousTag } }),
     ...(body && {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
   })
+  if (res.status === 304) return null
   const data = await res.json()
-  if (!res.ok || data.error) throw new Error(data.error || 'Could not complete the request.')
+  if (!res.ok || data.error)
+    throw Object.assign(new Error(data.error || 'Could not complete the request.'), { status: res.status })
+  if (!body) data.tag = res.headers.get('etag')
   return data
 }
 const joinCode = () => new URLSearchParams(location.hash.slice(1)).get('join') || ''
@@ -82,96 +88,7 @@ function Rich({ text = '' }) {
       return part
     })
 }
-function Icon({ label, children, className = '', ...props }) {
-  return (
-    <button className={'icon ' + className} title={label} aria-label={label} type="button" {...props}>
-      {children}
-    </button>
-  )
-}
-function ThemeToggle() {
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme)
-  const dark = theme === 'dark'
-  const next = dark ? 'light' : 'dark'
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name="color-scheme"]').content = theme
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#191a1d' : '#ffffff'
-  }, [theme, dark])
-
-  useEffect(() => {
-    function sync(event) {
-      if (event.key === 'rally.theme' || event.key === null) {
-        setTheme(event.newValue === 'light' ? 'light' : 'dark')
-      }
-    }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
-
-  function toggle() {
-    setTheme(next)
-    try {
-      localStorage.setItem('rally.theme', next)
-    } catch {
-      // The selected theme still applies for this page when storage is disabled.
-    }
-  }
-
-  return (
-    <Icon
-      className="theme-toggle"
-      data-testid="theme-toggle"
-      label={'Switch to ' + next + ' mode'}
-      onClick={toggle}
-    >
-      {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-    </Icon>
-  )
-}
-
-function Brand() {
-  return (
-    <div className="brand">
-      <Bot size={34} />
-      Rally
-    </div>
-  )
-}
-function Spin() {
-  return <LoaderCircle className="spin" />
-}
-function Modal({ title, close, children }) {
-  const ref = useRef()
-  useEffect(() => {
-    const node = ref.current
-    node.showModal()
-    return () => node.close()
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close()
-      }}
-    >
-      <section>
-        <header>
-          <h2>{title}</h2>
-          <Icon label="Close" onClick={close}>
-            <X />
-          </Icon>
-        </header>
-        {children}
-      </section>
-    </dialog>
-  )
-}
-
-function Auth({ onSuccess }) {
+function Auth({ onSuccess, preview, mobile }) {
   const [signup, setSignup] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -189,17 +106,24 @@ function Auth({ onSuccess }) {
     }
   }
   return (
-    <main className="auth">
+    <main className={'auth' + (mobile ? ' phone phone-auth' : '')}>
       <article>
         <Brand />
         <ThemeToggle />
         <form onSubmit={submit}>
-          <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
-          <p>
-            {joinCode()
-              ? 'Your group invite is ready. Sign in or create an account to join.'
-              : 'Plan together. Keep personal details private.'}
-          </p>
+          <div className={mobile ? 'spotlight auth-intro' : undefined}>
+            {mobile && (
+              <span className="sky-bot">
+                <Bot size={55} />
+              </span>
+            )}
+            <h1>{signup ? (mobile ? 'Join Rally' : 'Create your account') : 'Welcome back'}</h1>
+            <p>
+              {joinCode()
+                ? 'Sign in or create an account to join your group.'
+                : 'Plan together. Keep personal details private.'}
+            </p>
+          </div>
           {signup && (
             <label>
               Display name
@@ -231,6 +155,26 @@ function Auth({ onSuccess }) {
             {busy ? <Spin /> : signup ? 'Create account' : 'Sign in'}
             <ArrowRight />
           </button>
+          {preview && !joinCode() && (
+            <button
+              type="button"
+              className="outline full guest-start"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await request('preview', {})
+                  await onSuccess()
+                } catch (err) {
+                  setError(err.message)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              <Bot size={24} /> Start a fresh demo
+            </button>
+          )}
           <div className="switch">
             {signup ? 'Already have an account?' : 'New to Rally?'}{' '}
             <button
@@ -287,7 +231,7 @@ function Source({ msg, jump }) {
     </button>
   )
 }
-function Plan({ plan, act, jump, busy }) {
+function Plan({ plan, act, jump, busy, mobile }) {
   const p = plan,
     pending = p.status === 'pending',
     meeting = p.kind === 'meeting'
@@ -311,12 +255,16 @@ function Plan({ plan, act, jump, busy }) {
         </small>
       </div>
       <h2>{p.title || 'Group proposal'}</h2>
-      <div className="metadata">
-        {items.map((item, i) => (
-          <span key={i}>{item}</span>
-        ))}
-        {p.price != null && <strong>€{p.price} / person</strong>}
-      </div>
+      {mobile ? (
+        <PlanFacts plan={p} />
+      ) : (
+        <div className="metadata">
+          {items.map((item, i) => (
+            <span key={i}>{item}</span>
+          ))}
+          {p.price != null && <strong>€{p.price} / person</strong>}
+        </div>
+      )}
       <div className="verification">
         {meeting ? (
           <>
@@ -399,20 +347,49 @@ function Plan({ plan, act, jump, busy }) {
           <small>Approval covers these details only. Changes require a new vote.</small>
         </>
       )}
+      {mobile && (p.status === 'stale' || p.status === 'declined' || p.status === 'conflict') && (
+        <button
+          className="primary full replan"
+          disabled={busy}
+          onClick={() => act('send', { text: '@Rally replan', private: false, nonce: crypto.randomUUID() })}
+        >
+          <CalendarDays /> Ask Rally to replan
+        </button>
+      )}
       {p.sample && <small>Simulation only. No booking or invite will be sent.</small>}
     </article>
   )
 }
 
-function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump }) {
-  const [text, setText] = useState(''),
+function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump, mobile, drafts }) {
+  const [text, update] = useState(drafts.current[direct] || ''),
     [above, setAbove] = useState(false)
+  function setText(value) {
+    drafts.current[direct] = value
+    update(value)
+  }
   const list = useRef(),
     composer = useRef(),
-    pin = useRef(true)
+    pin = useRef(!!(direct ? r.private.length : r.messages.length))
   const messages = direct ? r.private : r.messages,
     last = messages.at(-1),
     p = r.plan
+  const proposal = !direct && p && (
+    <Plan key={p.id} plan={p} act={act} jump={jump} busy={busy} mobile={mobile} />
+  )
+  // Keep the proposal next to the reply that produced it. Later messages
+  // should still be visible above the keyboard on a short screen.
+  const inline = mobile && proposal && messages.some((m) => m.planId === p.id)
+  const [outside, setOutside] = useState(false)
+  useEffect(() => {
+    const node = list.current.querySelector('#proposal')
+    if (!node || !mobile) return
+    const observer = new IntersectionObserver(([entry]) => setOutside(!entry.isIntersecting), {
+      root: list.current,
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [p?.id, mobile, !!inline])
   function bottom() {
     if (list.current) {
       list.current.scrollTop = list.current.scrollHeight
@@ -450,8 +427,8 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
     const result = await act('send', retry.current)
     if (result) retry.current = null
     if (result) {
-      setText((t) => (t === text ? '' : t))
-      composer.current?.focus()
+      if (drafts.current[direct] === text) setText('')
+      if (!mobile) composer.current?.focus()
     }
   }
   const starter = direct
@@ -462,11 +439,14 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
       {direct && (
         <div className="notice">
           <LockKeyhole />
-          Only you and Rally can see this chat. Review any message before sharing it.
+          Only you and Rally can see this chat. You can ask Rally to share with the group.
         </div>
       )}
-      {!direct && p && above && (
-        <button className="jump-plan" onClick={bottom}>
+      {!direct && p && (mobile ? outside : above) && (
+        <button
+          className="jump-plan"
+          onClick={() => list.current.querySelector('#proposal')?.scrollIntoView({ block: 'center' })}
+        >
           <CalendarDays />
           {p.title} · View plan
           <ChevronRight />
@@ -536,8 +516,20 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
                         })}
                   </div>
                 )}
-                <div className="message" id={'msg-' + m.id}>
-                  {m.bot ? <Bot size={34} variant={r.avatar} /> : <Portrait name={m.author} size={34} />}
+                <div
+                  className={
+                    'message' + (m.actor === data.me.id ? ' mine' : '') + (m.bot ? ' agent-message' : '')
+                  }
+                  id={'msg-' + m.id}
+                >
+                  {m.bot ? (
+                    <Bot size={34} variant={r.avatar} />
+                  ) : (
+                    <ProfilePhoto
+                      person={r.members.find((person) => person.id === m.actor) || { name: m.author }}
+                      size={34}
+                    />
+                  )}
                   <div className="bubble">
                     <div className="author">
                       <b>{m.bot ? 'Rally' : m.author}</b>
@@ -576,10 +568,11 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
                     ))}
                   </div>
                 </div>
+                {inline && m.planId === p.id && proposal}
               </React.Fragment>
             )
           })}
-          {!direct && p && <Plan key={p.id} plan={p} act={act} jump={jump} busy={busy} />}
+          {!inline && proposal}
           {direct && r.share && (
             <div key={r.share.id} className="plan">
               <small>Review before sharing with {r.name}</small>
@@ -629,6 +622,11 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               send()
             }}
           >
+            {mobile && (
+              <Icon label="Chat actions" onClick={() => open('actions', draft)}>
+                <Plus />
+              </Icon>
+            )}
             {direct ? (
               <span className="private-mark">
                 <LockKeyhole />
@@ -642,6 +640,8 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
               rows="1"
               ref={composer}
               value={text}
+              maxLength={8000}
+              enterKeyHint="send"
               onChange={(e) => setText(e.target.value)}
               aria-label={direct ? 'Private message' : 'Group message'}
               placeholder={direct ? 'Message Rally privately…' : 'Message or @Rally…'}
@@ -652,7 +652,12 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
                 }
               }}
             />
-            <button className="send" disabled={busy || !text.trim()} aria-label="Send message">
+            <button
+              className="send"
+              onPointerDown={(e) => e.preventDefault()}
+              disabled={busy || !text.trim()}
+              aria-label="Send message"
+            >
               {pending ? <Spin /> : <ArrowUp />}
             </button>
           </form>
@@ -962,6 +967,13 @@ function Apps({ act, room, busy }) {
 }
 
 const titles = {
+  actions: 'Chat actions',
+  schedule: 'New plan',
+  addTask: 'Add task',
+  profile: 'Profile photo',
+  groupPhoto: 'Group photo',
+  rail: 'Group tools',
+  leaveDemo: 'Sign out of the demo?',
   create: 'New group',
   join: 'Join a group',
   invite: 'Invite people',
@@ -973,7 +985,8 @@ const titles = {
   image: 'Browser snapshot',
   source: 'Message source',
 }
-function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
+function DialogContent(props) {
+  const { modal, open, close, room: r, busy, act, setDirect, mobile } = props
   const { kind, item } = modal,
     [code, setCode] = useState(''),
     [copied, setCopied] = useState(false)
@@ -981,6 +994,24 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
     [result, setResult] = useState('')
   const copyRef = useRef()
   const create = kind === 'create'
+  if (kind === 'actions') return <QuickActions {...props} draft={item} />
+  if (kind === 'schedule' || kind === 'addTask') return <CreateItem {...props} kind={kind} />
+  if (kind === 'profile' || kind === 'groupPhoto') return <PhotoEditor {...props} kind={kind} />
+  if (kind === 'leaveDemo')
+    return (
+      <>
+        <p>
+          You won’t be able to return to these demo groups. You can create an account, sign in, or start a
+          fresh demo.
+        </p>
+        <button className="primary full" disabled={busy} onClick={() => act('logout')}>
+          Sign out
+        </button>
+        <button className="outline full" onClick={close}>
+          Stay in demo
+        </button>
+      </>
+    )
   if (create || kind === 'join')
     return (
       <form
@@ -1015,6 +1046,11 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
           {create ? 'Create group' : 'Join group'}
           <ArrowRight />
         </button>
+        {mobile && create && (
+          <button className="full outline" type="button" onClick={() => open('join')}>
+            <KeyRound /> Join with invite
+          </button>
+        )}
       </form>
     )
   if (kind === 'invite' || kind === 'pair') {
@@ -1023,7 +1059,7 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
       <>
         <p className="muted">
           {invite
-            ? 'Share this link with people you want in ' + r.name + '.'
+            ? 'Invite someone to ' + r.name + '. This link works once and expires in 24 hours.'
             : 'Get everyone’s consent before pairing with ' +
               r.name +
               '. Members of both chats may see shared messages. Send the command only in the chat you intend to pair.'}
@@ -1077,6 +1113,26 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
+            {invite && props.data.preview && (
+              <small>
+                This private preview requires your Cloud access. To test another account, open the link in a
+                separate browser profile with access.
+              </small>
+            )}
+            {invite && !props.data.preview && navigator.share && (
+              <button
+                className="primary full"
+                onClick={async () => {
+                  try {
+                    await navigator.share({ title: 'Join ' + r.name + ' on Rally', url: code })
+                  } catch (err) {
+                    if (err.name !== 'AbortError') copyRef.current?.select()
+                  }
+                }}
+              >
+                <Send /> Share invite
+              </button>
+            )}
           </>
         )}
       </>
@@ -1085,10 +1141,18 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
   if (kind === 'members')
     return (
       <>
-        <p className="muted">{r.name}</p>
+        <div className="row member-title">
+          <GroupPhoto group={r} />
+          <b>{r.name}</b>
+          {r.admin && (
+            <button className="outline" onClick={() => open('groupPhoto')}>
+              Edit photo
+            </button>
+          )}
+        </div>
         {r.members.map((m) => (
           <div className="row person" key={m.id}>
-            <Portrait name={m.name} />
+            <ProfilePhoto person={m} />
             {m.name}
           </div>
         ))}
@@ -1180,8 +1244,15 @@ function DialogContent({ modal, open, close, room: r, busy, act, setDirect }) {
     )
 }
 
-function Workspace({ data, act, switchRoom, busy, error, clearError }) {
+function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goBack }) {
   const r = data.room
+  const drafts = useRef({})
+  const [detail, setDetail] = useState(() => new URLSearchParams(location.search).has('plan'))
+  const planView = mobile && detail && !!r?.plan
+  function showChat() {
+    setDetail(false)
+    if (detail) history.replaceState(history.state, '', roomUrl(r.id))
+  }
   const [modal, setModal] = useState(joinCode() ? { kind: 'join' } : null),
     [direct, setDirect] = useState(false)
   const [menu, setMenu] = useState(false),
@@ -1228,6 +1299,8 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
       open('source', msg)
       return
     }
+    close()
+    showChat()
     setDirect(false)
     setTarget(msg.id)
   }
@@ -1242,6 +1315,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
     setTarget(null)
   }, [target])
   const props = {
+    mobile,
+    drafts,
+    switchRoom,
+    goBack,
+    planView,
     data,
     room: r,
     act,
@@ -1261,6 +1339,42 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
       </Icon>
     </div>
   )
+  const dialog = modal && (
+    <Modal key={modal.kind} title={titles[modal.kind]} close={close} plain={modal.kind === 'rail'}>
+      {errorNode}
+      {modal.kind === 'rail' ? <Rail {...props} /> : <DialogContent {...props} modal={modal} />}
+    </Modal>
+  )
+  if (mobile)
+    return (
+      <main className="phone">
+        {r && <RoomHeader {...props} />}
+        {!modal && errorNode}
+        {!r ? (
+          <MobileHome {...props} />
+        ) : planView ? (
+          <div className="plan-page">
+            <h1>Group plan</h1>
+            <Plan {...props} key={r.plan.id} plan={r.plan} />
+            <button className="outline full" onClick={showChat}>
+              <MessagesSquare /> Open group chat
+            </button>
+            <button
+              className="outline full"
+              onClick={() => {
+                showChat()
+                setDirect(true)
+              }}
+            >
+              <LockKeyhole /> Set a private preference
+            </button>
+          </div>
+        ) : (
+          <Chat {...props} key={String(direct)} />
+        )}
+        {dialog}
+      </main>
+    )
   return (
     <main className={'workspace' + (menu ? ' menu-open' : '') + (r && rail ? ' rail-open' : '')}>
       <nav className="sidebar">
@@ -1294,7 +1408,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
                 switchRoom(g.id)
               }}
             >
-              <Bot variant={g.avatar} size={25} />
+              {g.photo ? <GroupPhoto group={g} size={25} /> : <Bot variant={g.avatar} size={25} />}
               <span>{g.name}</span>
             </button>
           ))}
@@ -1304,7 +1418,9 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
           Apps
         </button>
         <div className="profile row">
-          <Portrait name={data.me.name} size={35} />
+          <button className="icon" aria-label="Profile photo" onClick={() => open('profile')}>
+            <ProfilePhoto person={data.me} size={35} />
+          </button>
           <div>
             <b>{data.me.name}</b>
             <small>{data.me.email}</small>
@@ -1394,21 +1510,21 @@ function Workspace({ data, act, switchRoom, busy, error, clearError }) {
           <Rail key={r.id} {...props} close={() => setRail(false)} />
         </>
       )}
-      {modal && (
-        <Modal key={modal.kind} title={titles[modal.kind]} close={close}>
-          {errorNode}
-          <DialogContent {...props} modal={modal} />
-        </Modal>
-      )}
+      {dialog}
     </main>
   )
 }
 
+const phoneScreen = matchMedia('(max-width: 870px), (pointer:coarse) and (max-height: 540px)')
 function App() {
   const [data, setData] = useState(null),
     [busy, setBusy] = useState(''),
     [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
+  const [small, setSmall] = useState(phoneScreen.matches)
+  const mobile = small || !!data?.preview
+  const initial = useRef(true)
+  const lastTag = useRef(null)
   const current = useRef(new URLSearchParams(location.search).get('room') || ''),
     seq = useRef(0),
     session = useRef(''),
@@ -1418,8 +1534,33 @@ function App() {
     const ticket = ++seq.current
     reading.current = true
     try {
-      const payload = await request('state' + (next ? '?room=' + encodeURIComponent(next) : ''))
+      const path =
+        'state' + (next ? '?room=' + encodeURIComponent(next) : phoneScreen.matches ? '?overview=1' : '')
+      let payload = await request(path, undefined, lastTag.current)
       if (ticket !== seq.current) return
+      if (!payload) {
+        setOffline(false)
+        return
+      }
+      if (
+        initial.current &&
+        payload.preview &&
+        !payload.me &&
+        !joinCode() &&
+        !next &&
+        !new URLSearchParams(location.search).has('account')
+      ) {
+        initial.current = false
+        try {
+          await request('preview', {})
+          payload = await request(path)
+        } catch {
+          // A failed preview launch must still allow sign-in and a manual retry.
+        }
+      }
+      initial.current = false
+      if (ticket !== seq.current) return
+      lastTag.current = payload.tag
       if (session.current !== payload.me?.id) setError('')
       session.current = payload.me?.id
       current.current = payload.room?.id || ''
@@ -1428,11 +1569,9 @@ function App() {
       setOffline(false)
     } catch (err) {
       if (ticket !== seq.current) return
-      if (next && !current.current) {
-        return refresh('')
-      }
-      if (next && current.current === next && !data) {
+      if (next && err.status === 403) {
         current.current = ''
+        history.replaceState(null, '', location.pathname + location.hash)
         return refresh('')
       }
       setOffline(true)
@@ -1445,34 +1584,63 @@ function App() {
     const timer = setInterval(() => {
       if (!document.hidden && !reading.current) refresh()
     }, 1500)
-    const pop = () => refresh(new URLSearchParams(location.search).get('room') || '')
-    const visible = () => {
-      if (!document.hidden) refresh()
+    const pop = () => {
+      current.current = new URLSearchParams(location.search).get('room') || ''
+      refresh()
     }
+    const resize = () => {
+      setSmall(phoneScreen.matches)
+      if (!current.current) refresh()
+    }
+    const visible = () => {
+      if (!document.hidden && !reading.current) refresh()
+    }
+    phoneScreen.addEventListener('change', resize)
     window.addEventListener('popstate', pop)
     document.addEventListener('visibilitychange', visible)
     return () => {
       clearInterval(timer)
+      phoneScreen.removeEventListener('change', resize)
       window.removeEventListener('popstate', pop)
       document.removeEventListener('visibilitychange', visible)
     }
   }, [])
-  async function act(action, fields = {}, silent = false) {
+  // iOS positions the keyboard over the layout viewport. Keep the composer
+  // and dialog actions within the visible area without interfering with zoom.
+  useLayoutEffect(() => {
+    const view = window.visualViewport
+    if (!view || !mobile) return
+    const root = document.documentElement
+    const fit = () => {
+      if (view.scale !== 1) return
+      root.style.setProperty('--visible-height', view.height + 'px')
+      root.style.setProperty('--visible-top', view.offsetTop + 'px')
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => {
+      view.removeEventListener('resize', fit)
+      view.removeEventListener('scroll', fit)
+      root.style.removeProperty('--visible-height')
+      root.style.removeProperty('--visible-top')
+    }
+  }, [mobile])
+  async function act(action, fields = {}, silent = false, id = data.room?.id) {
     if (!silent && writing.current) return
     if (!silent) {
       writing.current = true
       setBusy(action)
       setError('')
     }
-    const uid = data.me.id,
-      id = data.room?.id
+    const uid = data.me.id
     try {
       const result = await request(action, { ...fields, actor: uid, room: id })
       if (uid !== session.current) return
       if (action === 'logout') {
         current.current = ''
-        history.replaceState(null, '', location.pathname)
-        setData({ me: null })
+        history.replaceState(null, '', data.preview ? '?account=1' : location.pathname)
+        setData({ me: null, preview: data.preview })
       }
       if (action === 'create' || action === 'join') {
         current.current = result.room
@@ -1489,11 +1657,17 @@ function App() {
       }
     }
   }
-  function switchRoom(id) {
+  function switchRoom(id, plan = false) {
     if (id === current.current) return
-    history.pushState(null, '', roomUrl(id))
+    history.pushState({ fromHome: mobile && !data.room }, '', roomUrl(id) + (plan ? '&plan=1' : ''))
     current.current = id
     refresh(id)
+  }
+  function goBack() {
+    if (history.state?.fromHome) return history.back()
+    history.replaceState(null, '', location.pathname)
+    current.current = ''
+    refresh()
   }
   return (
     <>
@@ -1507,10 +1681,19 @@ function App() {
           <Bot size={64} mood="thinking" />
         </div>
       ) : !data.me ? (
-        <Auth onSuccess={() => refresh()} />
+        <Auth
+          mobile={mobile}
+          preview={data.preview}
+          onSuccess={() => {
+            history.replaceState(null, '', location.pathname + location.hash)
+            return refresh()
+          }}
+        />
       ) : (
         <Workspace
           key={data.me.id + '-' + data.room?.id}
+          mobile={mobile}
+          goBack={goBack}
           data={data}
           busy={busy}
           act={act}

@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const directory = join(root, '.rally-data')
 const lock = join(directory, 'running')
 const stop = join(directory, 'request-stop')
-const port = Number(process.env.RALLY_PORT || 8787)
+const previewHost = process.env.CODEX_PREVIEW_HOST
+const port = Number(process.env.RALLY_PORT || (previewHost && process.env.PORT) || 8787)
 const command = process.argv[2]
 if (existsSync(lock)) {
   const { pid, instance } = JSON.parse(readFileSync(lock, 'utf8'))
@@ -46,8 +47,9 @@ writeFileSync(lock, JSON.stringify({ pid: process.pid, instance }), { flag: 'wx'
 process.on('exit', () => {
   if (existsSync(lock) && JSON.parse(readFileSync(lock)).instance === instance) rmSync(lock)
 })
-const app = application({ directory })
-const url = await app.listen(port)
+const env = previewHost ? { ...process.env, RALLY_PUBLIC_ORIGIN: 'https://' + previewHost } : process.env
+const app = application({ directory, env })
+const url = await app.listen(port, previewHost ? '0.0.0.0' : '127.0.0.1')
 console.log('Rally is listening at ' + url)
 let closing = false
 const shutdown = async () => {

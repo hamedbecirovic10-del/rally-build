@@ -1,11 +1,12 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { Ledger, check, line } from './ledger.mjs'
+import { Ledger, check, hash, line } from './ledger.mjs'
 import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
 import { MENU_HTML } from './browser.mjs'
 import { decodePhoto, photoBodyLimit } from './photos.mjs'
+import { startPreview } from './preview.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -14,6 +15,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
 }
 const bool = (value) => {
   check(typeof value === 'boolean', 'Choose yes or no.', 400)
@@ -39,10 +41,13 @@ async function jsonInput(req, limit = 40000) {
   return input
 }
 export function application({ directory, env = process.env, transport, provider }) {
+  const preview = env.RALLY_MOBILE_PREVIEW === '1' && env.RALLY_DEMO !== '0'
+  const external = env.RALLY_PUBLIC_ORIGIN
+  // The personal preview never uses live providers or paired chat credentials.
+  if (preview) env = { RALLY_CHROME_PATH: env.RALLY_CHROME_PATH }
   const db = new Ledger(directory)
   const rooms = workspace(db, env, provider)
   const feeds = createChannels(rooms.bridge, env, transport)
-  const external = env.RALLY_PUBLIC_ORIGIN
   if (external && (new URL(external).origin !== external || !external.startsWith('https://')))
     throw Error('Use an HTTPS origin without a trailing slash.')
   const attempts = new Map()
@@ -141,7 +146,21 @@ export function application({ directory, env = process.env, transport, provider 
       const cookie = req.headers.cookie?.match(/(?:^|;\s*)room_session=([\w-]+)/)?.[1] || ''
       const me = db.who(cookie)
       if (req.method === 'GET') {
-        if (pathname === '/api/state') return respond(rooms.state(me, searchParams.get('room')))
+        if (pathname === '/api/state') {
+          const overview = preview || searchParams.get('overview') === '1'
+          const state = rooms.state(me, searchParams.get('room'), overview)
+          if (preview) {
+            state.preview = true
+            state.guest = me?.email.endsWith('@preview.rally.invalid')
+          }
+          // Validate the current session and membership before comparing. The
+          // phone can reuse its in-memory state without caching chats on disk.
+          const json = JSON.stringify(state)
+          const tag = '"' + hash(json) + '"'
+          res.setHeader('ETag', tag)
+          if (req.headers['if-none-match'] === tag) return res.writeHead(304).end()
+          return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(json)
+        }
         if (pathname === '/api/photo') {
           check(me, 'Sign in.', 401)
           res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
@@ -194,7 +213,7 @@ export function application({ directory, env = process.env, transport, provider 
         }
       }
       const body = await jsonInput(req)
-      if (['signup', 'login', 'pair', 'invite', 'join'].includes(action)) {
+      if (['signup', 'login', 'pair', 'invite', 'join', 'preview'].includes(action)) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)
         check(attempts.get(key) <= 40, 'Please retry in a minute.', 429)
@@ -208,6 +227,12 @@ export function application({ directory, env = process.env, transport, provider 
             (value ? 604800 : 0) +
             (origin === external ? '; Secure' : ''),
         )
+      if (action === 'preview') {
+        check(preview, 'Preview unavailable.', 404)
+        check(!me, 'Already signed in.', 409)
+        session(await startPreview(db, rooms))
+        return respond({})
+      }
       if (action === 'signup' || action === 'login') {
         const token = await db.authenticate(body, action === 'signup')
         db.signOut(cookie)
@@ -231,10 +256,11 @@ export function application({ directory, env = process.env, transport, provider 
     }
   })
   return {
-    async listen(port = 0) {
-      await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok))
+    async listen(port = 0, host = '127.0.0.1') {
+      if (host !== '127.0.0.1' && !external) throw Error('Configure an HTTPS origin for remote access.')
+      await new Promise((ok, fail) => server.once('error', fail).listen(port, host, ok))
       feeds.start()
-      return 'http://127.0.0.1:' + server.address().port
+      return external || 'http://127.0.0.1:' + server.address().port
     },
     async close() {
       clearInterval(clear)

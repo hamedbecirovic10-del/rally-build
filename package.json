@@ -14,9 +14,11 @@
     "test": "node --test test/*.test.mjs",
     "rehearse": "node test/rehearsal.mjs",
     "onboarding": "node test/onboarding.mjs",
-    "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\""
+    "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",
+    "mobile": "node test/mobile.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "cheerio": "^1.2.0",
     "ipaddr.js": "^2.5.0",
     "lucide-react": "^1.94.0",

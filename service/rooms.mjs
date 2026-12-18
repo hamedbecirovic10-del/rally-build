@@ -31,10 +31,25 @@ export function workspace(db, env = process.env, provider = fetch) {
   const browser = createBrowser({ guard, env, activity: (room, event) => db.activity(room, event) })
   const apps = createApps({ guard, env, consent: (p, r) => !!guard(p, r).calendar })
 
-  function state(me, selected) {
+  function state(me, selected, overview = false) {
     const groups = me ? db.groups(me.id) : []
     const top = { me: me && { ...me, photo: db.profilePhoto(me.id) }, groups, demo, model: ai.name }
     if (!me || (!selected && !groups.length)) return top
+    // The phone's tabs need public summaries, never another room's private
+    // messages, pending shares, evidence screenshots or calendar settings.
+    if (!selected && overview) {
+      for (const group of groups) {
+        const plan = db.proposal(me.id, group.id)
+        if (plan) {
+          const { id, title, kind, start, end, date, zone, status, canVote } = plan
+          group.plan = { id, title, kind, start, end, date, zone, status, canVote }
+        }
+        group.tasks = db
+          .rows("SELECT id,text,done FROM artifacts WHERE room=? AND kind='task' ORDER BY rowid", group.id)
+          .map((task) => ({ ...task, done: !!task.done }))
+      }
+      return top
+    }
     const id = selected || groups[0].id
     const info = guard(me.id, id)
     return {
