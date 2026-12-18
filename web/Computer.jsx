@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Eraser,
+  ExternalLink,
   FlaskConical,
   Globe,
   Link2,
@@ -89,6 +90,23 @@ function Browser({ room, act, sampleUrl, focusInput }) {
   currentAct.current = act
   const field = useRef(null)
   const address = input ?? view?.url ?? ''
+  let liveUrl
+  try {
+    const raw = address.trim()
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw)
+    if (
+      raw &&
+      !/\s/.test(raw) &&
+      !url.username &&
+      !url.password &&
+      url.hostname.includes('.') &&
+      !url.hostname.endsWith('.example') &&
+      !url.hostname.endsWith('.invalid')
+    )
+      liveUrl = url.href
+  } catch {
+    /* Still typing. */
+  }
   const screen =
     view?.active && typeof view.image === 'string' && view.image.startsWith('data:image/jpeg;base64,')
       ? view.image
@@ -252,6 +270,12 @@ function Browser({ room, act, sampleUrl, focusInput }) {
         <div className="computer-error" role="alert">
           {error}
         </div>
+      )}
+      {liveUrl && (
+        <a className="live-site" target="_blank" rel="noopener noreferrer" href={liveUrl}>
+          <ExternalLink size={15} /> Open live site in your browser{' '}
+          <small>Scripts and animations · outside Rally</small>
+        </a>
       )}
       <div className="computer-frame" aria-busy={busy}>
         {listing ? (
@@ -481,6 +505,16 @@ function Shell({ act, room, visible, focusInput }) {
   }, [lines, progress, visible, session])
 
   function navigate(e) {
+    if (e.ctrlKey && e.key === 'l') {
+      e.preventDefault()
+      clear()
+      return
+    }
+    if (e.ctrlKey && e.key === 'd' && !input) {
+      e.preventDefault()
+      void send('stop')
+      return
+    }
     if (!lines.length || e.nativeEvent.isComposing || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
     e.preventDefault()
     if (index == null) draft.current = input
@@ -524,7 +558,10 @@ function Shell({ act, room, visible, focusInput }) {
         >
           {!lines.length && !running && (
             <div className="shell-starters">
-              <p>Type a command below or pick one to try. Press Enter to run it.</p>
+              <p>
+                Type a command below or pick one to try. Press Enter to run it. Type exit to stop your
+                sandbox.
+              </p>
               <div>
                 {['pwd', 'ls -la', 'uname -s'].map((example) => (
                   <button
@@ -573,7 +610,10 @@ function Shell({ act, room, visible, focusInput }) {
           autoComplete="off"
           onSubmit={(e) => {
             e.preventDefault()
-            if (session && !progress && input.trim()) void send('run', input)
+            if (!session || progress || !input.trim()) return
+            if (input.trim() === 'clear') return clear()
+            if (/^exit(?:\s+\d+)?;?$/.test(input.trim())) return void send('stop')
+            void send('run', input)
           }}
         >
           <span>$</span>

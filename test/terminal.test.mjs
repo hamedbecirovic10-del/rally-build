@@ -269,3 +269,14 @@ test('the broker cannot replace the original session or slide its deadline forwa
   reply(() => Response.json({ ...active, name: 'wrong', expires: Date.now() + fiveMinutes }))
   assert.deepEqual(await call(run), { error: true })
 })
+
+test('standalone exit stops only the authenticated member sandbox, embedded exit stays a shell command', async (t) => {
+  const { invoke, owner, member, calls } = group(t, async (input) =>
+    input.op === 'stop' ? { active: false } : active,
+  )
+  await invoke(owner, { op: 'run', command: 'exit' })
+  await invoke(member, { op: 'run', command: 'echo exit' })
+  assert.deepEqual(calls[0].input, { op: 'stop' })
+  assert.equal(calls[1].input.op, 'run')
+  assert.notEqual(calls[0].scope, calls[1].scope)
+})

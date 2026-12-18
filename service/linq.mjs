@@ -24,7 +24,7 @@ export function linqStatus(env = process.env) {
     if (typeof value !== 'string' || !value.trim()) return true
     if (name === 'LINQ_WEBHOOK_SECRET') return !signingKey(value)
     if (name === 'LINQ_PHONE_NUMBER') return !phone.test(value)
-    if (name === 'LINQ_PAIR_ADMINS') return !admins(env).length
+    if (name === 'LINQ_PAIR_ADMINS') return value.trim() !== '*' && !admins(env).length
     return false
   })
   return { configured: !missing.length, missing }
@@ -64,7 +64,13 @@ export function createLinq({ env, bridge, request, post, deliver, attachment, si
   const key = signingKey(env.LINQ_WEBHOOK_SECRET)
   const line = env.LINQ_PHONE_NUMBER
   const allowed = new Set(admins(env))
-  const limit = /^\d+$/.test(env.LINQ_HISTORY_LIMIT) ? Number(env.LINQ_HISTORY_LIMIT) : Infinity
+  // A code holder can authorize future messages only. Historical imports require an explicit sender list.
+  const anySender = env.LINQ_PAIR_ADMINS?.trim() === '*'
+  const limit = anySender
+    ? 0
+    : /^\d+$/.test(env.LINQ_HISTORY_LIMIT)
+      ? Number(env.LINQ_HISTORY_LIMIT)
+      : Infinity
 
   async function api(chat, query = '', body) {
     const opts = body ? post(body) : {}
@@ -216,7 +222,7 @@ export function createLinq({ env, bridge, request, post, deliver, attachment, si
     const room = bridge.lookup('linq', chat)
     if (room) return incoming(m, sender, chat, room, false)
     if (
-      !allowed.has(sender.handle.toLowerCase()) ||
+      (!anySender && !allowed.has(sender.handle.toLowerCase())) ||
       m.subject ||
       m.parts?.length !== 1 ||
       m.parts[0]?.type !== 'text'

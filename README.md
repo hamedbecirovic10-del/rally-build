@@ -179,11 +179,11 @@ A group answer uses shared sources. A private question can also use your own con
 
 ## My computer
 
-Open **My computer** in the agent panel. In **Chrome**, enter a public address such as `wikipedia.org`. Use **Links** to choose a destination by name and address. You can scroll, zoom, refresh and go back. This read-only view works with static HTML and text. Pages that require scripts, sign-ins or extra resources may appear incomplete. Try **Open sample menu** offline.
+Open **My computer** in the agent panel. In **Chrome**, enter a public address such as `wikipedia.org`. Use **Links** to choose a destination by name and address. You can scroll, zoom, refresh and go back. This read-only view works with static HTML and text. Pages that require scripts, sign-ins or extra resources may appear incomplete. Use **Open live site in your browser** to run scripts and animations in a separate tab with your own browser session. Rally does not see or control that tab. Try **Open sample menu** offline.
 
 Set `RALLY_PUBLIC_WEB=1` on the server to enable public reads, including in demo mode. In private chat, ask `Read https://www.wien.gv.at/ and summarize the main services` and open **My computer** to see the page. A group request uses a separate reader. Other members never receive your browser images or command output.
 
-The hosted **Terminal** tab runs individual Bash commands in a separate, temporary Linux sandbox. It has no network access and expires within five minutes. Keep sensitive URLs, passwords and credentials out of both tools. See [computer limits and privacy](HOSTING.md#private-computer).
+The hosted **Terminal** tab runs individual Bash commands in a separate, temporary Linux sandbox. Type `clear` to clear the display or `exit` to end your own sandbox. It has no network access and expires within five minutes. Keep sensitive URLs, passwords and credentials out of both tools. See [computer limits and privacy](HOSTING.md#private-computer).
 
 ## Optional connections
 

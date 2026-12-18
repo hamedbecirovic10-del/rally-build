@@ -821,7 +821,8 @@ export function Apps({ act, room, busy, open, askPrivately, compose, initialSlug
                 </>
               )}
             </div>
-            {['telegram', 'discord', 'whatsapp'].includes(selected.slug) && (
+            {(['telegram', 'discord'].includes(selected.slug) ||
+              (room?.whatsapp?.configured && selected.slug === 'whatsapp')) && (
               <div className="pair-cta">
                 <h3>
                   <MessageCircle />

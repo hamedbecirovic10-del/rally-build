@@ -295,3 +295,20 @@ test('Linq reports inaccessible history and never imports messages belonging to 
     assert.equal(f.events.length, 1)
   }
 })
+
+test('all-sender pairing still requires a signed group event and valid code and never imports earlier posts', async (t) => {
+  const f = fixture(t, { env: { LINQ_PAIR_ADMINS: '*', LINQ_HISTORY_LIMIT: '100' } })
+  const sender_handle = { handle: 'new@example.test', is_me: false }
+  await f.hook(input('/pair 000000000000', { sender_handle }))
+  await f.hook(input(pair, { sender_handle }), { extra: ' ' })
+  await f.hook(
+    input(pair, {
+      sender_handle,
+      chat: { id: chat, is_group: false, owner_handle: { handle: line, is_me: true } },
+    }),
+  )
+  assert.equal(f.pairs.length, 0)
+  await f.hook(input(pair, { sender_handle }))
+  assert.equal(f.pairs.length, 1)
+  assert.equal(f.requests.length, 0)
+})

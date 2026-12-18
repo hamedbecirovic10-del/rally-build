@@ -490,7 +490,7 @@ export function RoomHeader({
           </Icon>
         )}
         <ThemeToggle />
-        <Icon label="Invite people" onClick={() => open('invite')}>
+        <Icon className="invite-action" label="Invite people" onClick={() => open('invite')}>
           <UserPlus />
         </Icon>
         <Icon label="Agent panel" onClick={() => open('rail')}>

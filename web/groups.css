@@ -780,3 +780,24 @@
     display: none;
   }
 }
+.workspace .icon.invite-action,
+.phone .icon.invite-action {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: 99px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+@media (min-width: 1250px) {
+  .workspace .top .tools .invite-action.icon {
+    display: inline-flex;
+    width: auto;
+    padding: 0 12px;
+  }
+  .workspace .top .tools .invite-action:after {
+    content: 'Invite';
+    font-size: 13px;
+    font-weight: 600;
+  }
+}

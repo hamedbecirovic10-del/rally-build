@@ -200,12 +200,18 @@ export function groupAudio({ act, self, update, meter, fail, onTurn }) {
     }
   }
 
+  let ticket
+  function start() {
+    // Request a short-lived grant while the browser initializes audio.
+    ticket = act('call', {}, true).catch(() => null)
+    return mic.start()
+  }
   async function opened(ctx) {
     context = ctx
     mic.listen(false)
     timeout = setTimeout(() => disconnect('Couldn’t connect. Try again.'), 14000)
     try {
-      const data = await act('call', {}, true)
+      const data = await ticket
       if (closed) return
       if (!data?.ticket) return disconnect('Couldn’t join this call.')
       const url = data.url || location.origin.replace(/^http/, 'ws') + '/call'
@@ -224,5 +230,5 @@ export function groupAudio({ act, self, update, meter, fail, onTurn }) {
       disconnect('Couldn’t open the group call. Try again.')
     }
   }
-  return { start: mic.start, mute, close }
+  return { start, mute, close }
 }
