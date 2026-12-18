@@ -1,3 +1,5 @@
+import { commands } from './commands.mjs'
+import { localComputers } from './local-computers.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
@@ -15,10 +17,6 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
-}
-const bool = (value) => {
-  check(typeof value === 'boolean', 'Choose yes or no.', 400)
-  return value
 }
 async function jsonInput(req, limit = 40000) {
   check(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON required.', 415)
@@ -48,6 +46,7 @@ export function application({
   logoTransport = env.COMPOSIO_API_KEY && !appTransport ? fetch : null,
 }) {
   const db = new Ledger(directory)
+  const computers = localComputers(env)
   const rooms = workspace(db, env, provider, appTransport)
   const logo = createLogos(logoTransport, rooms.apps.known)
   const feeds = createChannels(rooms.bridge, env, transport)
@@ -57,52 +56,7 @@ export function application({
   const attempts = new Map()
   let photoJobs = 0
   const clear = setInterval(() => attempts.clear(), 60000).unref()
-  async function perform(person, action, body) {
-    const { id } = person
-    if (action === 'create') return { room: db.create(id, body.name) }
-    if (action === 'join') return { room: db.join(id, body.code) }
-    if (action === 'apps') return rooms.book.manage(id, body)
-    const room = line(body.room, 60)
-    db.require(id, room)
-    switch (action) {
-      case 'action':
-        return rooms.actions.handle(id, room, body)
-      case 'invite':
-        return { code: db.code(id, room, 'member') }
-      case 'pair':
-        check(['telegram', 'discord', 'whatsapp', 'linq'].includes(body.platform), 'Unknown platform.', 400)
-        return { code: db.code(id, room, body.platform) }
-      case 'unpair':
-        db.unpair(id, room, line(body.id))
-        break
-      case 'task':
-        if (body.id) {
-          const update = db.run(
-            "UPDATE artifacts SET done=? WHERE room=? AND kind='task' AND id=?",
-            Number(bool(body.done)),
-            room,
-            line(body.id),
-          )
-          check(update.changes, 'Task missing.', 404)
-        } else rooms.addTask(person, room, line(body.text, 300))
-        break
-      case 'sample':
-        rooms.sample(person, room, line(body.step))
-        break
-      case 'vote':
-        db.vote(id, room, line(body.id), bool(body.yes))
-        break
-      case 'share':
-        rooms.share(person, room, line(body.id), bool(body.yes))
-        break
-      case 'send':
-        await rooms.send(person, room, body)
-        break
-      default:
-        check(false, 'No such action.', 404)
-    }
-    return {}
-  }
+  const perform = commands(db, rooms, computers.handle)
   const server = createServer(async (req, res) => {
     const respond = (value, status = 200, type = 'application/json; charset=utf-8') => {
       if (!res.headersSent)
@@ -219,7 +173,9 @@ export function application({
         session('')
         return respond({})
       }
-      respond(await perform(me, action, body))
+      const response = await perform(me, action, body)
+      check(db.who(cookie)?.id === me.id, 'Please sign in again.', 401)
+      respond(response)
     } catch (error) {
       if (!error.publicStatus) console.warn('Request failed', error.name)
       respond(
@@ -238,6 +194,7 @@ export function application({
       clearInterval(clear)
       await feeds.stop()
       await new Promise((resolve) => server.close(resolve))
+      await computers.close()
       await rooms.close()
       db.close()
     },

@@ -1,4 +1,4 @@
-import { check, hash } from './ledger.mjs'
+import { check, hash } from './ledger-core.mjs'
 
 // These preferences cannot authorize access. Every operation still resolves a
 // current private connection at the provider under the signed-in member.

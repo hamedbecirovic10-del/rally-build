@@ -1,0 +1,11 @@
+{
+  "name": "rally-terminal",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/sandbox": "5.4.0"
+  },
+  "overrides": {
+    "zod": "4.6.7"
+  }
+}

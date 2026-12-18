@@ -1,5 +1,5 @@
 import { lookupIntent, liveNames, eligible, privateList } from './lookups.mjs'
-import { hash } from './ledger.mjs'
+import { hash } from './ledger-core.mjs'
 
 const BASE = 'https://backend.composio.dev/api/v3.1'
 const LABELS = new Map([

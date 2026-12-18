@@ -16,19 +16,33 @@
     "onboarding": "node test/onboarding.mjs",
     "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",
     "messaging": "node test/messaging.mjs",
-    "approvals": "node test/approvals.mjs && node test/approval-calendar.mjs && node test/multiple-accounts.mjs"
+    "approvals": "node test/approvals.mjs && node test/approval-calendar.mjs && node test/multiple-accounts.mjs",
+    "deploy:api": "node --env-file=.env.deploy --env-file=.env.account0 node_modules/wrangler/bin/wrangler.js deploy --secrets-file .env.hosted",
+    "computer": "node test/computer-ui.mjs",
+    "deploy:web": "npm run build && node scripts/deploy-web.mjs",
+    "check:host": "node scripts/check-host.mjs",
+    "landing": "node test/landing.mjs",
+    "auth": "node test/auth-ui.mjs"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^3.0.0",
     "cheerio": "^1.2.0",
     "ipaddr.js": "^2.5.0",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^1.94.0",
     "playwright-core": "^1.66.1",
+    "puppeteer-core": "^26.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6",
     "vite": "^8.4.4"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "miniflare": "^5.20261216.0",
+    "prettier": "^3.10.3",
+    "wrangler": "^4.176.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }

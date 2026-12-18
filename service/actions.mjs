@@ -1,4 +1,4 @@
-import { check, hash, line, uid } from './ledger.mjs'
+import { check, hash, line, uid } from './ledger-core.mjs'
 import { dispatch, validateFields } from './dispatch.mjs'
 
 const supported = new Set(['gmail', 'outlook', 'slack', 'github', 'todoist', 'googlecalendar'])

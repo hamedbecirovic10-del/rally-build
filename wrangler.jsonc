@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rally-build",
+  "main": "cloud/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "browser": {
+    "binding": "BROWSER"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STATE",
+        "class_name": "RallyState"
+      },
+      {
+        "name": "COMPUTER",
+        "class_name": "PrivateComputer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RallyState", "PrivateComputer"]
+    }
+  ],
+  "vars": {
+    "RALLY_PUBLIC_ORIGIN": "https://rally-build.winter-tree-d3ea.workers.dev",
+    "RALLY_DEMO": "1",
+    "OPENAI_PRIMARY": "gpt-4.1-mini",
+    "OPENAI_BACKUP": "gpt-5.4-mini",
+    "ANTHROPIC_PRIMARY": "claude-haiku-4-5",
+    "ANTHROPIC_BACKUP": "claude-sonnet-4-6",
+    "RALLY_FRONTEND_ORIGIN": "https://rally.empyre.site"
+  }
+}

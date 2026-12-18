@@ -1,4 +1,4 @@
-import { uid } from './ledger.mjs'
+import { uid } from './ledger-core.mjs'
 
 export function parseTime(t) {
   const parts = /^(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?$/i.exec(t.trim())
