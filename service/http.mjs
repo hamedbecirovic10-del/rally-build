@@ -6,8 +6,9 @@ import { workspace } from './rooms.mjs'
 import { createChannels } from './channels.mjs'
 import { MENU_HTML } from './browser.mjs'
 import { decodePhoto, photoBodyLimit } from './photos.mjs'
+import { memoryView } from './memory.mjs'
 import { meetups, sampleMeetups } from './meetups.mjs'
-import { startPreview } from './preview.mjs'
+import { startPreview, tripMemory } from './preview.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -56,11 +57,12 @@ export function application({ directory, env = process.env, transport, provider 
   const clear = setInterval(() => attempts.clear(), 60000).unref()
   async function perform(person, action, body) {
     const { id } = person
-    if (action === 'meetupDemo') {
+    if (action === 'meetupDemo' || action === 'memoryDemo') {
       check(
         preview && person.email.endsWith('@preview.rally.invalid'),
         'Sample friends are only available in a demo session.',
       )
+      if (action === 'memoryDemo') return { room: tripMemory(db, id, 'Island weekend') }
       return sampleMeetups(db, id)
     }
     if (action === 'create') return { room: db.create(id, body.name) }
@@ -79,6 +81,8 @@ export function application({ directory, env = process.env, transport, provider 
     const room = line(body.room, 60)
     db.require(id, room)
     switch (action) {
+      case 'memory':
+        return memoryView(db, id, room, body)
       case 'meetups':
         return meetups(db, room, id, body)
       case 'invite':
@@ -223,7 +227,9 @@ export function application({ directory, env = process.env, transport, provider 
         }
       }
       const body = await jsonInput(req)
-      if (['signup', 'login', 'pair', 'invite', 'join', 'preview', 'meetupDemo'].includes(action)) {
+      if (
+        ['signup', 'login', 'pair', 'invite', 'join', 'preview', 'meetupDemo', 'memoryDemo'].includes(action)
+      ) {
         const key = me?.id || req.socket.remoteAddress
         attempts.set(key, (attempts.get(key) || 0) + 1)
         check(attempts.get(key) <= 40, 'Please retry in a minute.', 429)

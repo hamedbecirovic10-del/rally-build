@@ -5,6 +5,7 @@ import {
   scrypt,
   timingSafeEqual,
   createHash,
+  createHmac,
   createCipheriv,
   createDecipheriv,
 } from 'node:crypto'
@@ -76,6 +77,16 @@ export class Ledger {
       CREATE TABLE IF NOT EXISTS photos(scope TEXT, subject TEXT, version TEXT, bytes BLOB NOT NULL, PRIMARY KEY(scope,subject));
       CREATE TABLE IF NOT EXISTS uploads(room TEXT, id TEXT PRIMARY KEY, bytes BLOB);
       CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, room TEXT, kind TEXT, text TEXT, done INTEGER, source TEXT);
+      CREATE INDEX IF NOT EXISTS artifact_source ON artifacts(room,json_extract(source,'$.id'));
+      CREATE TABLE IF NOT EXISTS memory_cursor(room TEXT, recipient TEXT, through INTEGER, PRIMARY KEY(room,recipient));
+      CREATE TABLE IF NOT EXISTS memory_cards(
+        seq INTEGER PRIMARY KEY, room TEXT NOT NULL, recipient TEXT NOT NULL, at INTEGER, priority INTEGER, chars INTEGER, body TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS recent_cards ON memory_cards(room,recipient,at DESC,seq DESC);
+      CREATE INDEX IF NOT EXISTS important_cards ON memory_cards(room,recipient,priority DESC,at DESC,seq DESC);
+      CREATE TABLE IF NOT EXISTS memory_terms(
+        room TEXT, recipient TEXT, term TEXT, seq INTEGER, PRIMARY KEY(room,recipient,term,seq)
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, room TEXT, revision INTEGER, detail TEXT);
       CREATE TABLE IF NOT EXISTS ballots(proposal TEXT, person TEXT, yes INTEGER, PRIMARY KEY(proposal,person));
       CREATE TABLE IF NOT EXISTS meetups(room TEXT PRIMARY KEY, version TEXT NOT NULL, body TEXT NOT NULL);
@@ -106,6 +117,11 @@ export class Ledger {
     }
   }
   // Authenticate the recipient and room alongside each encrypted record.
+  memoryTerm(room, recipient, term) {
+    return createHmac('sha256', this.#key)
+      .update(JSON.stringify(['memory', room, recipient, term]))
+      .digest('base64url')
+  }
   seal(audience, data) {
     const iv = randomBytes(12),
       enc = createCipheriv('aes-256-gcm', this.#key, iv)

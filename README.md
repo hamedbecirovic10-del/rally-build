@@ -26,6 +26,19 @@ On a private test server, set `RALLY_MOBILE_PREVIEW=1` in `.env.rally` and resta
 
 Preview mode disables live providers, bots, and external page reads. For regular accounts and connected services, leave the preview setting off. On a phone, use a trusted HTTPS origin. A browser that supports **Add to Home Screen** can launch Rally in its own window. The server and network connection are still required.
 
+## Memory map
+
+Open **Memory map** from the connected dots in Chats, the **+** menu inside a chat, or the desktop sidebar. You can also load `/?memory=1`. Tap a topic circle to filter the list. Tap a dot or a list entry to read the original message. Drag the graph, pinch to zoom, or use the controls in the corner.
+
+1. In phone preview mode, open **Summer trip**. In an older demo session, choose **Add a sample trip with 44 notes** to try this in a separate group.
+2. Tap **Where do we meet for the ferry?**. The map shows the excerpts Rally would use and how much chat history they occupy. The decision near the start of the chat gives the meeting point under the blue clock at Pier 7 at 08:15.
+3. Choose **Draft in group**. Review the question and send it. Tap **View memory** under the reply to inspect the specific sources, then try `@Rally What time again?`.
+4. In your private agent chat, try `Remember I’m bringing a spare camera.` Check **Mine**, then **Group**. The private note stays out of the group map.
+
+Rally detects shared topics automatically. You can also use `#ferry` or `[[North Pier]]` to connect messages. Search spans the indexed history, including notes too old for the current chat window. Each overview page shows up to 48 notes.
+
+[See the graph](docs/memory-map.png) · [See the sources for a reply](docs/memory-sources.png) · [Read about retrieval, privacy and the benchmark](MEMORY.md)
+
 ## Meetups
 
 Open **Meetups** from Chats, Plans, a conversation’s **+** menu, or the desktop sidebar. You can also load `/?meetups=1`. Each group can run several meetups alongside its regular chat proposal. Invite friends to your group first. Everyone uses their own account and sees updates while Rally is open.
@@ -92,7 +105,7 @@ Edit the ignored file and restart the process after changes. Keep credentials on
 
 This is a local hackathon build. The Node service binds to loopback by default. For off-device use, a trusted HTTPS reverse proxy must preserve the Host header and match `RALLY_PUBLIC_ORIGIN`. The Codex Cloud preview launcher supplies `CODEX_PREVIEW_HOST` and `PORT` to listen on the preview interface and accept that specific HTTPS origin. Limit access to the intended participants. Registration is open, and email ownership is unverified. A public deployment needs stronger access and operational controls.
 
-SQLite state and the local encryption key live in `.rally-data/`. Private messages and preferences use authenticated encryption with the key on the same host. Trust the server operator and secure backups. Private chat is separate from other members. When configured, providers may receive ordinary private questions and recent private conversation to generate a reply. Recognized private constraints, share instructions and app-count results stay out of model context. Group model calls see shared context only. A changed proposal may allow people to infer that a constraint changed, especially in small groups.
+SQLite state and the local encryption key live in `.rally-data/`. Private messages, private memory excerpts and preferences use authenticated encryption with the key on the same host. Trust the server operator and secure backups. Private chat is separate from other members. When configured, providers may receive ordinary private questions and selected private and group excerpts to generate a private reply. Recognized private constraints, share instructions and app-count results stay out of model context. Group model calls see shared context only. A changed proposal may allow people to infer that a constraint changed, especially in small groups.
 
 ## Verify and reset
 
@@ -102,11 +115,14 @@ npm run onboarding
 npm run rehearse
 npm run mobile
 npm run meetups
+npm run memory
 ```
 
 Run browser checks after the web build. Each starts a temporary local server with a separate database. Onboarding checks registration, invitations, theme persistence and private consent. Rehearsal runs the walkthrough using two browser contexts. The mobile check exercises touch controls, guest setup, photos, group and private drafts, planning and task management across phone sizes. The Meetups check covers all four flows, including two separate sessions with live updates. Screenshots go to the ignored `qa/` directory. For a silent recording, install the Playwright video helper with `npx playwright-core install ffmpeg` and run `npm run rehearse -- --record`.
 
 Tests exercise real local storage, HTTP and Chrome. Chat networks, model responses and app APIs use controlled test fixtures. Verify live account permissions separately.
+
+The memory check covers touch and zoom, the original message behind a graph node, question previews, group and private drafts, post-reply sources, and the sample trip flow for older demo sessions.
 
 To replay quickly, create a new group. To reset **all local accounts and rooms**, disconnect any connected apps first, then run these commands in a second terminal.
 

@@ -19,6 +19,7 @@ import {
   LogOut,
   MessageCircle,
   MessagesSquare,
+  Network,
   PanelsTopLeft,
   Plus,
   Search,
@@ -403,6 +404,9 @@ export function MobileHome(props) {
             <header className="home-head">
               <Brand />
               {data.guest && <span className="demo-badge">Demo</span>}
+              <Icon label="Memory map" onClick={() => open('memory')}>
+                <Network />
+              </Icon>
               <Icon label={search ? 'Close search' : 'Search'} onClick={() => setSearch(!search)}>
                 {search ? <X /> : <Search />}
               </Icon>
@@ -558,12 +562,14 @@ export function CreateItem({ kind, data, room, act, busy, close, switchRoom }) {
 export function QuickActions({ direct, room, open, close, data, draft }) {
   const choices = direct
     ? [
+        [Network, 'Memory map', null, 'memory'],
         [Users, 'Meetups', null, 'meetups'],
         [LockKeyhole, 'Set a budget', 'My max is €'],
         [Clock3, 'Set your availability', "I'm unavailable before "],
         [Trash2, 'Clear private limits', 'Clear my limits'],
       ]
     : [
+        [Network, 'Memory map', null, 'memory'],
         [Users, 'Meetups', null, 'meetups'],
         [CalendarDays, 'New plan', null, 'schedule'],
         ...(room.plan ? [[Clock3, 'Update this plan', '@Rally replan']] : []),
@@ -578,7 +584,7 @@ export function QuickActions({ direct, room, open, close, data, draft }) {
         <button
           key={title}
           onClick={(event) => {
-            if (modal) return open(modal)
+            if (modal) return open(modal, modal === 'memory' ? { private: direct } : undefined)
             // Release the native focus trap before focusing the keyboard in this tap.
             event.currentTarget.closest('dialog').close()
             close()

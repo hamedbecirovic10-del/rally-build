@@ -27,9 +27,7 @@ export async function startPreview(db, rooms) {
       room,
     )
   }
-  const trip = db.create(me.id, 'Summer trip')
-  post(trip, 1540, 'Nina', 'How about a few days on the coast?')
-  post(trip, 1500, 'Leo', 'I found a place by the beach!')
+  tripMemory(db, me.id)
   const game = db.create(me.id, 'Game night')
   post(game, 255, 'Mate', 'I’ll bring the controllers.')
   post(game, 220, 'Nina', 'Who’s playing tonight?')
@@ -54,4 +52,81 @@ export async function startPreview(db, rooms) {
   await write(dinner, '@Rally plan dinner')
   post(dinner, 0, 'Hamed', 'I can grab a table by the window.')
   return token
+}
+
+// A real group with fictional chat history. Each line is a separate source.
+// The first agreed meeting point is deliberately far outside the recent window.
+export function tripMemory(db, person, name = 'Summer trip') {
+  const group = db.create(person, name)
+  const messages = [
+    'How about a few days on the coast?',
+    'Decision · Meet under the blue clock at Pier 7 at 08:15 for the island ferry. Nina has the tickets. #ferry',
+    'I’ll bring a printed set of tickets in case the signal drops at the pier. #tickets',
+    'The ferry crossing takes about an hour. There is a quiet deck upstairs. #ferry',
+    'The cottage has four beds and a sofa. We can check in after lunch. #cottage',
+    'I found a photo of the kitchen at the cottage. The oven looks tiny! #cottage',
+    'Could we spend the first afternoon at the beach? #beach',
+    'If we do the beach first, take the bus from the pier. It stops by the lifeguards. #beach',
+    'I’ll bring snacks for the crossing so we can have a late lunch. #ferry',
+    'I can bring the volleyball and two spare towels. #beach',
+    'The cottage owner left the keys in a box by the green door. #keys',
+    'We should leave the keys with Leo after we unpack. #cottage',
+    'Decision · Dinner is at Olive Yard on Friday. The courtyard table fits six. #dinner',
+    'I called Olive Yard and they can make a vegan pasta. #dinner',
+    'The bus stops running at nine so let’s walk back from dinner together. #dinner',
+    'Saturday would be a good day for a hike. The headland is usually less busy before noon. #hike',
+    'The trail starts by the lighthouse. We can walk there from the cottage. #hike',
+    'I’ll download a map of the headland before we leave. #hike',
+    'The bakery across from the bus stop opens early. We could pick up lunch there. #lunch',
+    'Can someone bring the picnic rug to the beach? #beach',
+    'I have a waterproof rug. It’s already in my bag. #beach',
+    'We need a backup if it rains. The harbor museum looks good. #rain',
+    'The museum has an exhibit about old ferry routes. #rain',
+    'If it rains during the hike we can take the shortcut by the lighthouse. #hike',
+    'Decision · The shared budget covers the cottage and groceries. Everyone buys their own tickets. #budget',
+    'Please keep the grocery receipts so we can split the total on Sunday. #budget',
+    'The cottage has coffee and tea. I’ll pick up oat milk. #cottage',
+    'Can we add fruit and a loaf of bread to the grocery list? #lunch',
+    'I’ll bring a cooler for lunch and extra water for the hike. #lunch',
+    'The second ferry home has space for bikes. Should we take ours? #ferry',
+    'I would rent bikes there instead. The rental shop is by the beach. #beach',
+    'The shop has helmets and locks included in the daily price. #bikes',
+    'There’s a cycling route that goes past the lighthouse and the little harbor. #bikes',
+    'The bike rental is separate from the shared budget. #budget',
+    'I’ll take the early train to the harbor and bring the bigger suitcase. #train',
+    'Check the platform again on the day. The station is under renovation. #train',
+    'I packed playing cards for the cottage in case we get rain. #cottage',
+    'Friday dinner is outdoors so bring something warm for the courtyard. #dinner',
+    'I’m bringing a spare battery for anyone taking photos on the hike. #hike',
+    'The café at the beach can fill up our water bottles. #beach',
+    'Can we leave the bags at the cottage on Sunday morning? #cottage',
+    'Yes, the owner said we can collect them after lunch. #cottage',
+    'I saved the return tickets on my phone too. #tickets',
+    'I found a quiet spot by the beach for sunset!',
+  ]
+  db.transaction(() => {
+    for (const [i, text] of messages.entries()) {
+      const author = ['Mia', 'Leo', 'Nina', 'Mate'][i % 4]
+      const decision = text.startsWith('Decision · ')
+      const post = db.write(group, '', {
+        actor: 'demo-' + author,
+        author,
+        text,
+        sample: true,
+        artifact: decision,
+        time: Date.now() - (1500 + 12 * (messages.length - i - 1)) * 60000,
+      })
+      if (decision)
+        db.run(
+          'INSERT INTO artifacts VALUES(?,?,?,?,?,?)',
+          uid(),
+          group,
+          'decision',
+          text.slice('Decision · '.length),
+          0,
+          JSON.stringify(post),
+        )
+    }
+  })
+  return group
 }

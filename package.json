@@ -16,6 +16,7 @@
     "onboarding": "node test/onboarding.mjs",
     "format": "prettier --write \"service/*.mjs\" \"test/*.mjs\" \"web/**/*.{css,jsx,html,js}\"",
     "meetups": "node test/meetups.mjs",
+    "memory": "node test/memory.mjs",
     "mobile": "node test/mobile.mjs"
   },
   "dependencies": {

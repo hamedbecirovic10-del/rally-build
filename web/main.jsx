@@ -26,6 +26,7 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
+  Network,
   MessagesSquare,
   PanelRight,
   Plus,
@@ -39,12 +40,14 @@ import {
 import { Bot, Portrait } from './avatars'
 import { Brand, Icon, Modal, Spin, ThemeToggle } from './ui'
 import { GroupPhoto, ProfilePhoto } from './art'
+import { MemoryMap } from './memory'
 import { Meetups } from './meetups'
 import { MobileHome, PhotoEditor, CreateItem, RoomHeader, QuickActions, PlanFacts } from './mobile'
 import '@fontsource-variable/dm-sans'
 import './styles.css'
 import './mobile.css'
 import './meetups.css'
+import './memory.css'
 
 async function request(path, body, previousTag) {
   const res = await fetch('/api/' + path, {
@@ -572,6 +575,17 @@ function Chat({ room: r, data, act, busy, pending, open, direct, setDirect, jump
                     <p>
                       <Rich text={m.text} />
                     </p>
+                    {m.bot && m.memory?.sources?.length > 0 && (
+                      <button
+                        className="memory-receipt"
+                        onClick={() => open('memory', { answer: m.id, private: direct })}
+                      >
+                        <Network />
+                        {m.memory.sources.length} {m.memory.sources.length === 1 ? 'source' : 'sources'} ·
+                        View memory
+                        <ChevronRight />
+                      </button>
+                    )}
                     {m.media?.map((f, i) => (
                       <a
                         key={i}
@@ -717,6 +731,9 @@ function Rail({ room: r, data, act, busy, open, jump, close, pending }) {
         </Icon>
       </div>
       <div className="rail-scroll">
+        <button className="demo-link" onClick={() => open('memory', { private: false })}>
+          <Network /> Memory map <ChevronRight />
+        </button>
         {data.demo && r.admin && (
           <button className="demo-link" onClick={() => open('demo')}>
             <FlaskConical /> Try a sample <ChevronRight />
@@ -987,6 +1004,7 @@ function Apps({ act, room, busy }) {
 const titles = {
   actions: 'Chat actions',
   meetups: 'Meetups',
+  memory: 'Memory map',
   schedule: 'New plan',
   addTask: 'Add task',
   profile: 'Profile photo',
@@ -1013,6 +1031,7 @@ function DialogContent(props) {
     [result, setResult] = useState('')
   const copyRef = useRef()
   const create = kind === 'create'
+  if (kind === 'memory') return <MemoryMap {...props} />
   if (kind === 'meetups') return <Meetups {...props} />
   if (kind === 'actions') return <QuickActions {...props} draft={item} />
   if (kind === 'schedule' || kind === 'addTask') return <CreateItem {...props} kind={kind} />
@@ -1266,7 +1285,8 @@ function DialogContent(props) {
 
 function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goBack }) {
   const r = data.room
-  const drafts = useRef({})
+  const drafts = useRef(data.starter ? { [data.starter.private]: data.starter.text } : {})
+  const [composerVersion, refreshComposer] = useState(0)
   const [detail, setDetail] = useState(() => new URLSearchParams(location.search).has('plan'))
   const planView = mobile && detail && !!r?.plan
   function showChat() {
@@ -1276,19 +1296,21 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
   const [modal, setModal] = useState(
       joinCode()
         ? { kind: 'join' }
-        : new URLSearchParams(location.search).has('meetups')
-          ? { kind: 'meetups' }
-          : null,
+        : new URLSearchParams(location.search).has('memory')
+          ? { kind: 'memory' }
+          : new URLSearchParams(location.search).has('meetups')
+            ? { kind: 'meetups' }
+            : null,
     ),
-    [direct, setDirect] = useState(false)
+    [direct, setDirect] = useState(!!data.starter?.private)
   const [menu, setMenu] = useState(false),
     [rail, setRail] = useState(() => innerWidth > 1100)
   const [target, setTarget] = useState(null)
   const close = () => {
     setModal(null)
-    if (modal?.kind === 'meetups') {
+    if (['meetups', 'memory'].includes(modal?.kind)) {
       const url = new URL(location.href)
-      url.searchParams.delete('meetups')
+      url.searchParams.delete(modal.kind)
       history.replaceState(history.state, '', url.pathname + url.search + url.hash)
     }
     clearError()
@@ -1299,6 +1321,20 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
     setMenu(false)
     if (innerWidth <= 1100) setRail(false)
     setModal({ kind, item })
+  }
+  // Send nothing from the map. Carry the question into the matching
+  // composer in memory only, without overwriting an unfinished draft.
+  function fromMemory(id, privateView, query) {
+    const text = query && !privateView ? '@Rally ' + query.replace(/^@rally\s*/i, '') : query
+    close()
+    if (!r) return switchRoom(id, false, { private: privateView, text, actor: data.me.id })
+    if (r.id !== id) return
+    showChat()
+    setDirect(privateView)
+    if (text && !drafts.current[privateView]) {
+      drafts.current[privateView] = text
+      refreshComposer((version) => version + 1)
+    }
   }
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1101px)')
@@ -1348,6 +1384,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
   const props = {
     mobile,
     drafts,
+    fromMemory,
     switchRoom,
     goBack,
     planView,
@@ -1404,7 +1441,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
             </button>
           </div>
         ) : (
-          <Chat {...props} key={String(direct)} />
+          <Chat {...props} key={String(direct) + composerVersion} />
         )}
         {dialog}
       </main>
@@ -1451,6 +1488,11 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
           <button onClick={() => open('meetups')}>
             <Users />
             Meetups{r.meetups?.matches ? ' · Private match' : ''}
+          </button>
+        )}
+        {r && (
+          <button onClick={() => open('memory', { private: direct })}>
+            <Network /> Memory map
           </button>
         )}
         <button onClick={() => open('apps')}>
@@ -1522,7 +1564,7 @@ function Workspace({ data, act, switchRoom, busy, error, clearError, mobile, goB
         </header>
         {!modal && errorNode}
         {r ? (
-          <Chat {...props} key={r.id + String(direct)} />
+          <Chat {...props} key={r.id + String(direct) + composerVersion} />
         ) : (
           <div className="welcome no-room">
             <div className="row bots">
@@ -1570,7 +1612,7 @@ function App() {
     session = useRef(''),
     writing = useRef(false),
     reading = useRef(false)
-  async function refresh(next = current.current) {
+  async function refresh(next = current.current, starter) {
     const ticket = ++seq.current
     reading.current = true
     try {
@@ -1605,6 +1647,7 @@ function App() {
       session.current = payload.me?.id
       current.current = payload.room?.id || ''
       if (current.current !== next) history.replaceState(null, '', roomUrl(current.current) + location.hash)
+      if (starter && next === payload.room?.id && starter.actor === payload.me?.id) payload.starter = starter
       setData(payload)
       setOffline(false)
     } catch (err) {
@@ -1697,11 +1740,11 @@ function App() {
       }
     }
   }
-  function switchRoom(id, plan = false) {
+  function switchRoom(id, plan = false, starter) {
     if (id === current.current) return
     history.pushState({ fromHome: mobile && !data.room }, '', roomUrl(id) + (plan ? '&plan=1' : ''))
     current.current = id
-    refresh(id)
+    refresh(id, starter)
   }
   function goBack() {
     if (history.state?.fromHome) return history.back()

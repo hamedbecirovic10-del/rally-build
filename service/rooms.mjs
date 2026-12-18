@@ -1,6 +1,7 @@
 import { check, line, hash, uid } from './ledger.mjs'
 import { personal, shared, explicit, choose, clock, proposal } from './choices.mjs'
 import { meetupSummary } from './meetups.mjs'
+import { recall, localOnly, privateCount } from './memory.mjs'
 import { brain } from './reasoning.mjs'
 import { createBrowser, MENU_URL } from './browser.mjs'
 import { createApps } from './apps.mjs'
@@ -14,15 +15,6 @@ const examples = {
 }
 const messageLink = (text) => text.match(/https:\/\/[^\s<>"\]]+/i)?.[0].replace(/[,.!)]+$/, '')
 const tag = /(?:^|\s)@rally(?=[\s,.!?:]|$)/i
-const privateCount = /unread (?:gmail|email)|github issues|issues i (?:opened|created)/i
-const localOnly = (text) => privateCount.test(text) || Object.keys(personal(text)).length > 0
-const summarize = (m) => ({
-  by: m.author,
-  body: m.text.slice(0, 1000),
-  time: m.time,
-  source: m.url,
-  files: m.media?.map((f) => f.name),
-})
 const toRef = (...args) => hash(JSON.stringify(args))
 
 export function workspace(db, env = process.env, provider = fetch) {
@@ -247,22 +239,32 @@ export function workspace(db, env = process.env, provider = fetch) {
       .replace(tag, ' ')
       .replace(/^[\s,:]+/, '')
       .trim()
-    const rows = db.stream(person, room, false, -1)
-    const relevant = rows.filter((m) => !m.bot && !m.artifact && !/^\s*>/.test(m.text))
+    // Only the deterministic scheduling path needs all the current constraints.
+    const planningRows = () =>
+      db.stream(person, room, false, -1).filter((m) => !m.bot && !m.artifact && !/^\s*>/.test(m.text))
     const command = /^(?:add (?:a )?task|todo|task|decision|remember)[: ]+(.{1,500})$/is.exec(request)
+    if (command && priv && /^(?:decision|remember)/i.test(request)) {
+      return reply('Saved to your private memory.', { control: true })
+    }
     if (command && !priv) {
       const note = /^(?:decision|remember)/i.test(request)
       artifact(room, note ? 'decision' : 'task', command[1], post)
       return reply(note ? 'Saved the decision with its source.' : 'Added to our checklist.')
     }
-    const tasks = db.collection(person, room, 'task')
-    const decisions = db.collection(person, room, 'decision')
-    const checklist = tasks.map((t) => (t.done ? '✓ ' : '○ ') + t.text).join('\n')
-    const notes = decisions.map((t) => '• ' + t.text + (t.source.url ? ' ' + t.source.url : '')).join('\n')
-    if (/^(?:show|summarize|list)?\s*(?:our |the )?(?:decisions|notes)[.!?]?$/i.test(request))
+    if (/^(?:show|summarize|list)?\s*(?:our |the )?(?:decisions|notes)[.!?]?$/i.test(request)) {
+      const notes = db
+        .collection(person, room, 'decision')
+        .map((t) => '• ' + t.text + (t.source.url ? ' ' + t.source.url : ''))
+        .join('\n')
       return reply(notes || 'No decisions recorded yet.')
-    if (/^(?:show|list)?\s*(?:our |the )?(?:tasks|checklist)[.!?]?$/i.test(request))
+    }
+    if (/^(?:show|list)?\s*(?:our |the )?(?:tasks|checklist)[.!?]?$/i.test(request)) {
+      const checklist = db
+        .collection(person, room, 'task')
+        .map((t) => (t.done ? '✓ ' : '○ ') + t.text)
+        .join('\n')
       return reply(checklist || 'Nothing on the checklist yet.')
+    }
     if (priv && privateCount.test(request)) {
       const mail = /unread/i.test(request)
       const n = await apps.count(person, room, mail ? 'gmail' : 'github').catch(() => null)
@@ -279,7 +281,7 @@ export function workspace(db, env = process.env, provider = fetch) {
       const length = Number(duration[1])
       if (length < 15 || length > 180) return reply('Choose a length from 15 to 180 minutes.')
       const label = duration[2] || 'Group meeting'
-      return schedule(person, room, relevant, post, null, {
+      return schedule(person, room, planningRows(), post, null, {
         length,
         title: label[0].toUpperCase() + label.slice(1),
       })
@@ -287,20 +289,22 @@ export function workspace(db, env = process.env, provider = fetch) {
     if (!priv && /^replan[.!?]?$/i.test(request)) {
       const current = db.proposal(person, room)
       if (current?.kind === 'meeting')
-        return schedule(person, room, relevant, current.sources[0], null, {
+        return schedule(person, room, planningRows(), current.sources[0], null, {
           length: current.duration,
           title: current.title,
         })
     }
     const direct = messageLink(request)
+    const planning =
+      /\b(?:dinner|book a table|reservation|plan (?:a )?meal|restaurant|check menu)\b/i.test(request) &&
+      !/^(?:recall|search|look up|remind|who|what|when|where|why|how|did|was|do you remember)\b/i.test(
+        request,
+      )
+    const update = /^(?:replan|plan|when|update|find the best dinner slot|find a time)?[.!?]*$/i.test(request)
+    const relevant = !priv && (planning || update) ? planningRows() : []
     const link = direct ? post : relevant.findLast((m) => messageLink(m.text) === MENU_URL)
     const url = link && messageLink(link.text)
-    if (
-      !priv &&
-      (/\b(?:dinner|book a table|reservation|plan (?:a )?meal|restaurant|check menu)\b/i.test(request) ||
-        (url === MENU_URL &&
-          /^(?:replan|plan|when|update|find the best dinner slot|find a time)?[.!?]*$/i.test(request)))
-    ) {
+    if (!priv && (planning || (url === MENU_URL && update))) {
       if (!url) return reply('Add the sample menu or include a menu link with your request. Not booked.')
       if (url !== MENU_URL && (external || url !== direct || demo))
         return reply('Only the sample menu is available in demo chats. Not booked.')
@@ -314,35 +318,17 @@ export function workspace(db, env = process.env, provider = fetch) {
         return reply('I couldn’t read that public page. Paste its text here or check the web settings.')
       }
     }
-    const prior = rows.filter((m) => m.id !== post.id)
-    const words = new Set((request.toLowerCase().match(/[\p{L}0-9]{4,}/gu) || []).slice(0, 10))
-    const matches = prior.filter((m) => [...words].some((w) => m.text.toLowerCase().includes(w)))
-    const evidence = [...new Set([...matches.slice(-6), ...prior.slice(-30)])].map(summarize)
-    // Older rows can predate the control flag. Recheck user text and only
-    // carry assistant replies that originated in a model conversation.
-    const mine = priv
-      ? db
-          .stream(person, room, true, 18)
-          .filter((p) => !p.control && p.id !== post.id && (p.bot ? p.model : !localOnly(p.text)))
-          .map(summarize)
-      : undefined
+    const memory = recall(db, person, room, priv, request, post.id)
     const input = {
       request,
       visibility: priv ? 'Only the requester' : 'Shared across paired chats',
-      evidence,
-      mine,
-      checklist: checklist.slice(-4000),
-      notes: notes.slice(-4000),
+      ...memory.messages,
       page,
     }
-    const result = await ai.respond(input, () => {
-      if (page) return page.title + '\n' + page.text.slice(0, 1200)
-      const selected = (matches.length ? matches : prior).slice(-5)
-      return selected.length
-        ? 'Local recap\n' + selected.map((m) => m.author + ' · ' + m.text.slice(0, 250)).join('\n')
-        : 'I can help with tasks, decisions and plans. Connect a model for open-ended questions.'
-    })
-    return reply(result.value, { model: result.model })
+    const result = await ai.respond(input, () =>
+      page ? page.title + '\n' + page.text.slice(0, 1200) : memory.local(),
+    )
+    return reply(result.value, { model: result.model, memory: memory.trace })
   }
 
   async function safeReply(user, room, post, priv, external) {
