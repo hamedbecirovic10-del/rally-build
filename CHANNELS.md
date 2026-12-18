@@ -21,6 +21,29 @@ The [Bot API update stream](https://core.telegram.org/bots/api#getting-updates) 
 
 Gateway heartbeats and reconnects run independently of answers. A resumable session can recover some missed events. The history import runs when pairing succeeds. Its cursor lives in memory and will be lost on restart.
 
+## iMessage groups through Linq
+
+Rally connects an existing [Linq group chat](https://docs.linqapp.com/channel/imessage/guides/chats/group-chats/) using the [Linq Partner API v3](https://docs.linqapp.com/channel/imessage/). Use a dedicated iMessage-capable Linq line in a group whose members agree to sharing their posts with this Rally room. The adapter has no access to the Mac's Messages database or a personal Apple account.
+
+| Server variable       | Purpose                                                                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LINQ_API_TOKEN`      | Bearer token for the Linq environment that owns the line.                                                                                                             |
+| `LINQ_WEBHOOK_SECRET` | Standard Webhooks signing secret for this subscription, including its `whsec_` prefix.                                                                                |
+| `LINQ_PHONE_NUMBER`   | The Linq line in E.164 format, with a leading plus and country code.                                                                                                  |
+| `LINQ_PAIR_ADMINS`    | Comma-separated list of people authorized to pair groups on this line. Use each participant's actual iMessage sender handle, either an E.164 number or email address. |
+| `LINQ_HISTORY_LIMIT`  | Optional cap on the number of records scanned at pairing. Zero disables history. Leaving it unset requests every accessible page.                                     |
+
+1. Configure a [webhook subscription](https://docs.linqapp.com/channel/imessage/guides/webhooks/subscriptions/) for `message.received`. Limit `phone_numbers` to the dedicated line. Use an HTTPS target ending in **`/hooks/linq?version=2026-02-03`** so Linq sends the [current message envelope](https://docs.linqapp.com/channel/imessage/guides/webhooks/events/). Keep the signing secret and API token on the server. Restart Rally after changes.
+2. Forward the original request bytes and the three [Standard Webhooks headers](https://docs.linqapp.com/channel/imessage/guides/webhooks/) through the reverse proxy. These are `webhook-id`, `webhook-timestamp` and `webhook-signature`. Set `RALLY_PUBLIC_ORIGIN` to the public HTTPS origin if the proxy preserves its host. Keep the system clock synchronized. Rally verifies the HMAC over the delivery ID, timestamp and raw body with a five-minute tolerance. Legacy `X-Webhook-*` headers alone do not authenticate a request.
+3. Generate an iMessage code in the intended Rally room. A sender authorized by the deployment posts `/pair CODE` alone from their listed handle. Rally checks the line, group flag, inbound direction and iMessage service. Pairing is silent. The sender allowlist delegates pairing authority because the event does not provide a group administrator role.
+4. Confirm a regular group message appears silently in Rally. Begin a fresh message with `@Rally ` to ask a question. This is a literal prefix. A native mention elsewhere in the message does not trigger a response. Rally [sends one text reply](https://docs.linqapp.com/channel/imessage/guides/messaging/sending-messages/) to that exact chat ID with a stable idempotency key. Linq controls [outbound protocol selection](https://docs.linqapp.com/channel/imessage/guides/messaging/protocol-selection/) and may fall back to another protocol. Incoming SMS, RCS and direct messages are ignored.
+
+At pairing, Rally silently [pages through provider history](https://docs.linqapp.com/channel/imessage/api/resources/chats/subresources/messages/methods/list/) and imports identifiable inbound iMessages from before the pairing time. Access, retention, missing metadata and the scan cap can limit that history. The cursor is held in memory during the import. Room history shows progress or an interruption. Text links stay in messages. Linq does not supply an Apple Messages permalink here. Participants get per-chat aliases in place of phone numbers or email addresses. Replacing the subscription signing secret changes those aliases.
+
+Rally accepts presigned attachments only from `https://cdn.linqapp.com/attachments/` and sends no bearer token to that host. Expired, oversized or unavailable files keep their names. Set the history limit before pairing if the line uses restricted retention. Rally stores imported posts in its own room ledger.
+
+Run `node --test test/linq.test.mjs` to verify the adapter using synthetic signed requests. Local configuration checks cannot confirm Linq account permissions, subscription status or carrier delivery.
+
 ## WhatsApp Business Groups
 
 Meta's [Groups API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups) requires an Official Business Account and a Cloud API business number. It supports invite-only groups with up to eight participants. Ordinary consumer groups, WhatsApp Business app numbers and Multi-solution Conversations numbers are outside this integration. Rally connects to an existing API-managed group. Group creation and invitation happen separately through Meta.

@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { discordGateway } from './channels-discord.mjs'
+import { createLinq } from './linq.mjs'
+export { linqStatus } from './linq.mjs'
 
 const MAX_BYTES = 20 * 1024 * 1024
 const pairing = /^\/pair(?:@([a-z0-9_]+))?\s+([0-9a-f]{12})$/i
@@ -534,6 +536,7 @@ export function createChannels(bridge, env = process.env, transport = {}) {
     )
   }
 
+  const linq = createLinq({ env, bridge, request, post, deliver, attachment, signal, warn })
   async function hook(platform, req, res) {
     const finish = (status, body = '') => {
       res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
@@ -552,13 +555,20 @@ export function createChannels(bridge, env = process.env, transport = {}) {
         return finish(403)
       return finish(200, challenge)
     }
-    if (req.method !== 'POST' || (!meta && platform !== 'telegram')) return finish(404)
-    if (meta ? !whatsappReady : !(tg && secret)) return finish(404)
+    if (req.method !== 'POST') return finish(404)
+    if (platform === 'linq') {
+      if (!linq.ready) return finish(404)
+      if (!req.headers['webhook-signature']) return finish(403)
+    } else if (meta) {
+      if (!whatsappReady) return finish(404)
+    } else if (platform === 'telegram' && tg && secret) {
+      if (!bytesEqual(req.headers['x-telegram-bot-api-secret-token'], secret)) return finish(403)
+    } else return finish(404)
     if (meta && !/^sha256=[a-f0-9]{64}$/.test(req.headers['x-hub-signature-256'])) return finish(403)
-    if (!meta && !bytesEqual(req.headers['x-telegram-bot-api-secret-token'], secret)) return finish(403)
     let data
     try {
       const raw = await boundedBody(req.iterator({ destroyOnReturn: false }), 1024 * 1024)
+      if (platform === 'linq' && !linq.verify(req.headers, raw)) return finish(403)
       if (meta) {
         const digest = 'sha256=' + createHmac('sha256', appSecret).update(raw).digest('hex')
         if (!bytesEqual(req.headers['x-hub-signature-256'], digest)) return finish(403)
@@ -569,7 +579,8 @@ export function createChannels(bridge, env = process.env, transport = {}) {
       return finish(error instanceof RangeError ? 413 : 400)
     }
     try {
-      if (!meta) await telegramUpdate(data)
+      if (platform === 'linq') await linq.update(data)
+      else if (!meta) await telegramUpdate(data)
       else if (data.object === 'whatsapp_business_account') {
         for (const entry of data.entry ?? [])
           for (const { field, value } of entry.changes ?? []) {
