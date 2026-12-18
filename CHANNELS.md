@@ -4,6 +4,21 @@ A Rally room owner generates a short-lived pairing code. Share it only with the 
 
 Rally ignores direct messages, bot posts identified by the provider, unpaired chats and pairing commands in history. Pairing itself sends no reply. A member can test the connection by adding a normal message, then another with a direct mention. Only the second should get an answer. Rally checks the room binding again before downloading media, ingesting a message and sending an answer. Use dedicated bot credentials for a single deployment and keep secrets on the server.
 
+## Hosted setup
+
+The operator configures a dedicated bot for each platform once per installation. A group owner pairs an individual chat or Discord channel, and its administrator approves that binding. Members never need access to the bot token. Separate bot identities per group would require separate installations.
+
+Put either or both of `TELEGRAM_BOT_TOKEN` and `DISCORD_BOT_TOKEN` in the ignored `.env.hosted`. Enable Message Content Intent for Discord. With the [deployment credentials](HOSTING.md#configuration) in place, run the following from the repository root.
+
+```sh
+npm run channels
+npm run deploy:api
+npm run check:host
+npm run channels -- --register
+```
+
+The [setup command](scripts/channels.mjs) verifies each bot identity, saves public install IDs and generates a Telegram webhook secret if needed. The last command registers the Telegram webhook on the configured Worker, verifies the destination and opens the API to wake Discord. It refuses to overwrite a different webhook. Pair from **Paired chats → +** after everyone agrees. Check an untagged message and a direct mention from the newly paired channel.
+
 ## Telegram
 
 1. Create a Telegram bot, give it a recognizable username and configure `TELEGRAM_BOT_TOKEN`. Add it as an administrator in the target group with minimal permissions. Administrator status allows the bot to see ordinary group messages and reliably verify the pairing user's membership. A privacy-enabled non-admin bot sees a limited subset. See the [Telegram bot FAQ](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get) and [getChatMember](https://core.telegram.org/bots/api#getchatmember).
@@ -19,7 +34,9 @@ The [Bot API update stream](https://core.telegram.org/bots/api#getting-updates) 
 2. The server owner or a member with the [Administrator permission](https://docs.discord.com/developers/topics/permissions) posts `/pair CODE` as a regular text message in the intended channel. Pairing covers that channel ID only. Pair each thread separately if needed. For replies, select Rally from Discord's mention picker.
 3. Pairing starts a silent, newest-first import via [Get Channel Messages](https://docs.discord.com/developers/resources/message#get-channel-messages), requesting up to 100 messages per page preceding the pairing message. It stops at the end of readable history or on failure. Set `DISCORD_HISTORY_LIMIT` to a nonnegative number before starting to cap the number of earlier posts scanned. Zero disables import. Unset means all accessible pages. Permissions may cause an empty page. The connection description records progress, interruption or the limit reached.
 
-Gateway heartbeats and reconnects run independently of answers. A resumable session can recover some missed events. The history import runs when pairing succeeds. Its cursor lives in memory and will be lost on restart.
+For hosted Rally, put `DISCORD_BOT_TOKEN` in the Worker secrets and open Rally once after deployment so the first API request starts the connection. The singleton workspace Durable Object opens one outgoing socket, even with multiple browsers or groups. It never starts Telegram polling. The hosted gateway stays off when the token is absent. Avoid running a local instance with the same bot token.
+
+Gateway heartbeats and reconnects run independently of answers. A [Durable Object alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) checks every two minutes for a stalled connection or a cold restart. Active outbound sockets can incur ongoing runtime charges. Correct invalid tokens or gateway intents and redeploy after a fatal gateway error. A resumable session can recover some missed events. Cold restarts open a fresh session and may miss messages during downtime. The history import runs when pairing succeeds. Its cursor lives in memory and will be lost on restart.
 
 ## iMessage groups through Linq
 
